@@ -15,7 +15,7 @@
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = 1; master.connect(ctx.destination);
     musicBus = ctx.createGain(); musicBus.gain.value = 0; musicBus.connect(master);
-    sfxBus = ctx.createGain(); sfxBus.gain.value = 0.55; sfxBus.connect(master);
+    sfxBus = ctx.createGain(); sfxBus.gain.value = 0.7; sfxBus.connect(master);
     return ctx;
   }
   const midi = (m) => 440 * 2 ** ((m - 69) / 12);
@@ -34,7 +34,7 @@
     }
     hapticLabel.click();
   }
-  const PATTERNS = { light: 8, select: 12, medium: 22, heavy: [30, 40, 50], success: [14, 50, 24], complete: [18, 90, 36], error: [40, 40, 40], notify: [20, 60, 20] };
+  const PATTERNS = { light: 6, select: 8, medium: 14, heavy: [18, 40, 24], success: [14, 50, 24], complete: [18, 90, 36], error: [40, 40, 40], notify: [20, 60, 20] };
   function haptic(kind = 'light') {
     const p = PATTERNS[kind] ?? 10;
     if (navigator.vibrate) { try { navigator.vibrate(p); return; } catch { /* fall through */ } }
@@ -54,22 +54,47 @@
     node.connect(g); g.connect(bus);
     o.start(t); o.stop(t + dur + 0.05);
   }
+  // Soft, warm sounds: sine "glass" plucks with a gentle low-pass and a small room reverb.
+  let room = null;
+  function roomBus() {
+    if (room) return room;
+    const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+    const conv = ctx.createConvolver(); conv.buffer = buf;
+    const wet = ctx.createGain(); wet.gain.value = 0.35;
+    conv.connect(wet); wet.connect(sfxBus);
+    room = conv;
+    return room;
+  }
+  function pluck(f, t, { gain = 0.08, dur = 0.6, attack = 0.008, glide = null, cut = 2400 } = {}) {
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain(), fl = ctx.createBiquadFilter();
+    o.type = 'sine'; o2.type = 'sine';
+    o.frequency.setValueAtTime(f, t); o2.frequency.setValueAtTime(f * 2, t);
+    if (glide) { o.frequency.exponentialRampToValueAtTime(glide, t + dur * 0.6); o2.frequency.exponentialRampToValueAtTime(glide * 2, t + dur * 0.6); }
+    g2.gain.value = 0.18; // a faint octave gives it a glassy edge
+    fl.type = 'lowpass'; fl.frequency.value = cut;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); o2.connect(g2); g2.connect(g); g.connect(fl);
+    fl.connect(sfxBus); fl.connect(roomBus());
+    o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+  }
   const SFX = {
-    tap(t) { tone(1500, t, 0.035, { type: 'sine', gain: 0.07 }); },
-    select(t) { tone(880, t, 0.05, { type: 'triangle', gain: 0.1 }); tone(1320, t + 0.045, 0.07, { type: 'triangle', gain: 0.08 }); },
-    open(t) { tone(420, t, 0.12, { type: 'sine', gain: 0.07, to: 640 }); },
-    close(t) { tone(560, t, 0.1, { type: 'sine', gain: 0.06, to: 360 }); },
-    drop(t) { tone(520, t, 0.16, { type: 'sine', gain: 0.22, to: 110 }); tone(1800, t, 0.03, { type: 'triangle', gain: 0.05 }); },
-    post(t) { [659, 880, 1175].forEach((f, i) => tone(f, t + i * 0.07, 0.16, { type: 'triangle', gain: 0.12 })); },
-    notify(t) { tone(1319, t, 0.35, { type: 'sine', gain: 0.09 }); tone(988, t + 0.11, 0.45, { type: 'sine', gain: 0.08 }); },
-    error(t) { tone(240, t, 0.1, { type: 'square', gain: 0.05, cut: 1200 }); tone(190, t + 0.11, 0.14, { type: 'square', gain: 0.05, cut: 1200 }); },
-    route(t) { [660, 660, 990].forEach((f, i) => tone(f, t + i * 0.12, 0.09, { type: 'square', gain: 0.045, cut: 2400 })); },
-    arrive(t) { tone(784, t, 0.2, { type: 'triangle', gain: 0.12 }); tone(1175, t + 0.16, 0.4, { type: 'triangle', gain: 0.12 }); },
+    tap(t) { pluck(1046, t, { gain: 0.035, dur: 0.18, cut: 3200 }); },
+    select(t) { pluck(784, t, { gain: 0.045, dur: 0.35 }); },
+    open(t) { pluck(587, t, { gain: 0.04, dur: 0.4, cut: 1800 }); pluck(880, t + 0.05, { gain: 0.03, dur: 0.45, cut: 1800 }); },
+    close(t) { pluck(659, t, { gain: 0.035, dur: 0.35, cut: 1600 }); pluck(494, t + 0.05, { gain: 0.03, dur: 0.4, cut: 1600 }); },
+    drop(t) { pluck(392, t, { gain: 0.08, dur: 0.5, glide: 330, cut: 1200 }); },
+    post(t) { [587, 740, 880].forEach((f, i) => pluck(f, t + i * 0.09, { gain: 0.05, dur: 0.8 })); },
+    notify(t) { pluck(880, t, { gain: 0.05, dur: 1 }); pluck(1109, t + 0.16, { gain: 0.045, dur: 1.2 }); },
+    error(t) { pluck(330, t, { gain: 0.05, dur: 0.4, cut: 900 }); pluck(311, t + 0.12, { gain: 0.045, dur: 0.5, cut: 900 }); },
+    route(t) { pluck(659, t, { gain: 0.045, dur: 0.6 }); pluck(988, t + 0.12, { gain: 0.04, dur: 0.9 }); },
+    arrive(t) { [523, 659, 784, 1047].forEach((f, i) => pluck(f, t + i * 0.11, { gain: 0.045, dur: 1.2 })); },
     complete(t) {
-      // a soft original "job done" sting: two gentle rising notes and a warm chord
-      [523, 784].forEach((f, i) => tone(f, t + i * 0.14, 0.3, { type: 'triangle', gain: 0.08 }));
-      [392, 523, 659, 988].forEach((f) => tone(f, t + 0.3, 1.8, { type: 'sine', gain: 0.045, attack: 0.25 }));
-      tone(131, t + 0.3, 1.6, { type: 'sine', gain: 0.12, attack: 0.2 });
+      // a soft original "job done" bloom: slow arpeggio over a warm low chord
+      [392, 494, 587, 740, 988].forEach((f, i) => pluck(f, t + i * 0.13, { gain: 0.045, dur: 1.6 }));
+      [196, 294, 370].forEach((f) => pluck(f, t + 0.05, { gain: 0.04, dur: 2.4, attack: 0.3, cut: 900 }));
     },
   };
   function sfx(name) {

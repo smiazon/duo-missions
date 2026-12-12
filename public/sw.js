@@ -1,5 +1,5 @@
 // Network-first app shell so updates land immediately; cached copy if offline.
-const CACHE = 'duo-v5';
+const CACHE = 'duo-v6';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'map-style.js', 'audio.js', 'firebase-config.js', 'backend-firebase.js', 'manifest.webmanifest', 'icons/icon.svg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(
