@@ -279,17 +279,6 @@ textarea:focus { box-shadow: 0 0 0 2px rgba(255, 111, 174, .55); }
 .who button { padding: 20px 8px; border-radius: 0; background: var(--surface-2); display: flex; flex-direction: column; align-items: center; gap: 10px; font-family: var(--display); font-size: 24px; letter-spacing: .5px; }
 
 /* ---------- celebration ---------- */
-.celebrate { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: radial-gradient(ellipse at center, rgba(18, 20, 42, .7), rgba(18, 20, 42, 0) 70%); }
-.cel { text-align: center; animation: celin .55s cubic-bezier(.2, 1.4, .4, 1); padding: 0 16px; display: flex; flex-direction: column; align-items: center; }
-.cel .big { font-family: var(--display); font-size: clamp(56px, 16vw, 112px); line-height: .86; letter-spacing: 2px; background: var(--sunset); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 0 #0a0b1a) drop-shadow(0 10px 30px rgba(255, 111, 174, .45)); }
-.cel .what { font-family: var(--display); font-size: 28px; color: #fff; letter-spacing: 1px; margin-top: 10px; text-shadow: 0 2px 12px rgba(10, 11, 26, .9); }
-.cel .rew { display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; padding: 8px 18px; border-radius: 0; background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--hairline); font-weight: 700; font-size: 15px; letter-spacing: .5px; }
-.cel .rew svg { width: 16px; height: 16px; color: var(--pink); }
-.celebrate.out .cel { opacity: 0; transform: scale(1.08); transition: .4s; }
-@keyframes celin { from { opacity: 0; transform: scale(.5); } }
-.floatheart { position: fixed; color: var(--pink); animation: rise 1.9s ease-out forwards; }
-.floatheart svg { width: 24px; height: 24px; }
-@keyframes rise { to { transform: translateY(-60vh) rotate(25deg); opacity: 0; } }
 
 /* ---------- GPS route bar ---------- */
 .route-hud {
@@ -455,3 +444,26 @@ body.sheet-open .hints { opacity: 0; pointer-events: none; transform: translateY
 /* sharp panels everywhere; only people and controller-style buttons stay round */
 .av, .av .dot, .player-mk .ring::before, .player-mk .face, .hints button i, .st .dotc, .sw, .s-item .s-ic { border-radius: 50%; }
 .mission-pin .drop { border-radius: 50% 50% 50% 4px; }
+
+/* ---------- mission complete: a quiet strip across the map ---------- */
+.celebrate { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; }
+.cel {
+  width: 100%; padding: 22px 20px 20px; text-align: center; display: flex; flex-direction: column; align-items: center;
+  background: linear-gradient(90deg, rgba(20, 22, 46, 0), rgba(20, 22, 46, .82) 18%, rgba(20, 22, 46, .82) 82%, rgba(20, 22, 46, 0));
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  animation: celin .9s var(--ease) both;
+}
+.cel .big { font-family: var(--cond); font-weight: 700; font-size: clamp(30px, 8vw, 46px); line-height: 1; color: #fff; letter-spacing: 3px; animation: track 1.4s var(--ease) both; }
+.cel .big::after { content: ''; display: block; height: 2px; margin: 10px auto 0; background: var(--pink); animation: rule .9s .25s var(--ease) both; }
+.cel .what { font-size: 17px; color: #dfe0f2; margin-top: 10px; animation: up .7s .35s var(--ease) both; }
+.cel .rew { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-family: var(--cond); font-weight: 700; font-size: 16px; letter-spacing: .5px; color: #fff; animation: up .7s .55s var(--ease) both; }
+.cel .rew .hs { display: inline-flex; align-items: center; color: var(--pink); }
+.cel .rew .hs svg { width: 15px; height: 15px; }
+.cel .lv-mini { color: var(--muted); }
+.cel .lv-track { width: 70px; height: 4px; background: rgba(255, 255, 255, .15); overflow: hidden; }
+.cel .lv-track b { display: block; height: 100%; background: var(--pink); transition: width 1.4s .9s var(--ease); }
+.celebrate.out .cel { opacity: 0; transition: opacity .7s ease; }
+@keyframes celin { from { opacity: 0; } }
+@keyframes track { from { letter-spacing: 12px; opacity: 0; } }
+@keyframes rule { from { width: 0; } to { width: 120px; } }
+@keyframes up { from { opacity: 0; transform: translateY(6px); } }

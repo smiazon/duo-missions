@@ -1010,24 +1010,25 @@
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 350); }, 3800);
   }
 
+  // A calm "mission complete" strip: fades in, the Bond bar fills a little, fades out.
   function celebrate(title, by, n) {
     const c = $('#celebrate');
-    c.innerHTML = `<div class="cel"><div class="big">MISSION<br>COMPLETE</div><div class="what">${esc(title)}</div><div class="rew">${hearts(n)} +${n} FOR ${esc(nameOf(by).toUpperCase())}</div></div>`;
+    const b = bond();
+    const to = Math.round((b.into / b.span) * 100);
+    const from = Math.max(0, Math.round(((b.into - n) / b.span) * 100));
+    c.innerHTML = `<div class="cel">
+      <div class="big">MISSION COMPLETE</div>
+      <div class="what">${esc(title)}</div>
+      <div class="rew"><span class="hs">+${hearts(n)}</span><span>${esc(nameOf(by))}</span><span class="lv-mini">LV ${b.level}</span><i class="lv-track"><b style="width:${from}%"></b></i></div>
+    </div>`;
     c.classList.remove('hidden', 'out');
+    requestAnimationFrame(() => requestAnimationFrame(() => { const bar = $('.lv-track b', c); if (bar) bar.style.width = `${to}%`; }));
     fx('complete', 'complete');
     AU.music.duck(true);
-    for (let i = 0; i < 14; i++) {
-      const h = document.createElement('div');
-      h.className = 'floatheart';
-      h.innerHTML = icon('heartFill');
-      h.style.left = `${10 + Math.random() * 80}vw`;
-      h.style.top = `${60 + Math.random() * 30}vh`;
-      h.style.animationDelay = `${Math.random() * 0.6}s`;
-      c.appendChild(h);
-    }
     clearTimeout(celebrate.t);
-    celebrate.t = setTimeout(() => { c.classList.add('out'); setTimeout(() => c.classList.add('hidden'), 400); if (!sheetKind) AU.music.duck(false); }, 2800);
+    celebrate.t = setTimeout(() => { c.classList.add('out'); setTimeout(() => c.classList.add('hidden'), 700); if (!sheetKind) AU.music.duck(false); }, 3400);
   }
+
 
   // ---------- onboarding ----------
   function showOnboard(err = '', pick = null) {

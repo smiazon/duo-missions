@@ -34,7 +34,7 @@
     }
     hapticLabel.click();
   }
-  const PATTERNS = { light: 8, select: 12, medium: 22, heavy: [30, 40, 50], success: [14, 50, 24], complete: [30, 60, 30, 60, 90], error: [40, 40, 40], notify: [20, 60, 20] };
+  const PATTERNS = { light: 8, select: 12, medium: 22, heavy: [30, 40, 50], success: [14, 50, 24], complete: [18, 90, 36], error: [40, 40, 40], notify: [20, 60, 20] };
   function haptic(kind = 'light') {
     const p = PATTERNS[kind] ?? 10;
     if (navigator.vibrate) { try { navigator.vibrate(p); return; } catch { /* fall through */ } }
@@ -66,11 +66,10 @@
     route(t) { [660, 660, 990].forEach((f, i) => tone(f, t + i * 0.12, 0.09, { type: 'square', gain: 0.045, cut: 2400 })); },
     arrive(t) { tone(784, t, 0.2, { type: 'triangle', gain: 0.12 }); tone(1175, t + 0.16, 0.4, { type: 'triangle', gain: 0.12 }); },
     complete(t) {
-      // a short original "job done" sting: rising synth line, then a warm chord
-      [392, 523, 659, 784].forEach((f, i) => tone(f, t + i * 0.09, 0.22, { type: 'sawtooth', gain: 0.07, cut: 2600 }));
-      [523, 659, 784, 1047].forEach((f) => tone(f, t + 0.4, 1.3, { type: 'sawtooth', gain: 0.045, attack: 0.02, cut: 1800 }));
-      tone(131, t + 0.4, 1.3, { type: 'sine', gain: 0.2, attack: 0.02 });
-      tone(160, t + 0.38, 0.25, { type: 'sine', gain: 0.35, to: 45 });
+      // a soft original "job done" sting: two gentle rising notes and a warm chord
+      [523, 784].forEach((f, i) => tone(f, t + i * 0.14, 0.3, { type: 'triangle', gain: 0.08 }));
+      [392, 523, 659, 988].forEach((f) => tone(f, t + 0.3, 1.8, { type: 'sine', gain: 0.045, attack: 0.25 }));
+      tone(131, t + 0.3, 1.6, { type: 'sine', gain: 0.12, attack: 0.2 });
     },
   };
   function sfx(name) {
