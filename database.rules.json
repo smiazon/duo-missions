@@ -23,7 +23,6 @@
           }
         },
         "missions": {
-          ".validate": "newData.numChildren() <= 500",
           "$id": {
             ".write": "data.parent().parent().exists()",
             ".validate": "newData.hasChildren(['title', 'category', 'hearts', 'lat', 'lng', 'status', 'createdBy', 'createdAt'])",
