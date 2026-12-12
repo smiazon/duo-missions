@@ -467,3 +467,24 @@ body.sheet-open .hints { opacity: 0; pointer-events: none; transform: translateY
 @keyframes track { from { letter-spacing: 12px; opacity: 0; } }
 @keyframes rule { from { width: 0; } to { width: 120px; } }
 @keyframes up { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---------- no overlapping panels ---------- */
+/* phones: an open sheet owns the screen; the corner stats and rail step aside */
+@media (max-width: 899px) {
+  body.sheet-open .stats, body.sheet-open .side { opacity: 0; pointer-events: none; }
+}
+/* desktop: the sheet takes the side panel's slot, right next to the rail */
+@media (min-width: 900px) {
+  .sheet {
+    top: 0; bottom: 0; left: 64px; width: 400px; border-radius: 0; padding-top: var(--safe-t);
+    background: rgba(22, 25, 50, .94); box-shadow: 12px 0 40px rgba(6, 7, 20, .35);
+    transform: translateX(-24px); opacity: 0; pointer-events: none; transition: transform .35s var(--ease), opacity .25s;
+  }
+  .sheet.open { transform: none; opacity: 1; pointer-events: auto; }
+  body.sheet-open .side { width: 64px; background: rgba(22, 25, 50, .94); box-shadow: none; }
+  body.sheet-open .side.open .side-title, body.sheet-open .side.open .side-list { opacity: 0; pointer-events: none; transition-delay: 0s; }
+  #toasts { left: 480px; }
+  body:not(.sheet-open):not(.side-open) #toasts { left: 76px; }
+}
+.form-foot { background: #1a1d38; box-shadow: 0 -1px 0 var(--hairline); margin-left: -20px; margin-right: -20px; padding-left: 20px; padding-right: 20px; }
+@media (min-width: 900px) { .form-foot { margin-left: -24px; margin-right: -24px; padding-left: 24px; padding-right: 24px; background: #181b36; } }

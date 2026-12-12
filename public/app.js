@@ -274,7 +274,7 @@
     const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
     const px = w >= 900 ? w * 0.36 : 104;
     map.setPadding({ left: 0, right: 0, top: 0, bottom: 0 });
-    map.easeTo({ center: [m.lng, m.lat], offset: [px - w / 2, h * 0.44 - h / 2], zoom: Math.max(map.getZoom(), 15.5), duration: 650 });
+    map.easeTo({ center: [m.lng, m.lat], offset: [px - w / 2, h * 0.36 - h / 2], zoom: Math.max(map.getZoom(), 15.5), duration: 650 });
   }
   function closeQuest() {
     if (!focusId) return;
