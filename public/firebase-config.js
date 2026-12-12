@@ -14,6 +14,6 @@ window.DUO_FIREBASE = {
 // Closed-app notifications: the push worker's URL (push-worker/, Cloudflare) and its public VAPID key.
 // Leave url empty to turn notifications off.
 window.DUO_PUSH = {
-  url: '',
+  url: 'https://duo-push.m-gamboa-dev-20c.workers.dev',
   vapidPublicKey: 'BA24UPpPd0FDx81nJ7zvhAilu0SEJOw0ntVUNcMhzIBW40mYoaDX83Ts9WEmEE4GRbWUdjRP0g35vFZO9J6VLjc',
 };
