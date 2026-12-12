@@ -1,0 +1,10 @@
+name = "duo-push"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[vars]
+FIREBASE_DB = "https://couplemissions-default-rtdb.firebaseio.com"
+VAPID_SUBJECT = "https://smiazon.github.io/duo-missions/"
+VAPID_PUBLIC = "BA24UPpPd0FDx81nJ7zvhAilu0SEJOw0ntVUNcMhzIBW40mYoaDX83Ts9WEmEE4GRbWUdjRP0g35vFZO9J6VLjc"
+# VAPID_PUBLIC is in firebase-config.js too. The private key is a secret:
+#   npx wrangler secret put VAPID_PRIVATE_JWK

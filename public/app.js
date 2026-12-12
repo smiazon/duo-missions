@@ -25,17 +25,26 @@
     share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
     undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
     note: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    musicOff: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="m2 2 20 20"/>',
+    book: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     heartFill: '<path fill="currentColor" stroke="none" d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   };
   const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
   const hearts = (n) => icon('heartFill').repeat(n);
+  // sounds + haptics (audio.js); no-ops if it failed to load
+  const AU = window.DuoAudio || { fx() {}, sfx() {}, haptic() {}, music: { play() {}, stop() {}, duck() {}, setOn() {}, on: false } };
+  const fx = (sound, hap) => AU.fx(sound, hap);
 
   const CATS = [
     ['errands', 'Errands'], ['fitness', 'Fitness'], ['driving', 'Driving'], ['shopping', 'Shopping'],
     ['food', 'Food'], ['dates', 'Dates'], ['gifts', 'Gifts'], ['home', 'Home'],
   ];
   const CAT_NAME = Object.fromEntries(CATS);
-  const COLOR = { p1: '#f06aaa', p2: '#4cc9f0' };
+  const COLOR = { p1: '#ff6fae', p2: '#5fd4f4' };
+  const PALETTE = ['#ff6fae', '#ff8a65', '#ffc857', '#6fe0a0', '#5fd4f4', '#7c9cff', '#b49bff'];
   const DEFAULT_VIEW = { c: [-73.5545, 45.5075], z: 14 };
 
   // ---------- local state ----------
@@ -72,8 +81,9 @@
   const partner = () => (me === 'p1' ? 'p2' : 'p1');
   const nameOf = (slot) => S?.players?.[slot]?.name || (slot === 'p1' ? 'Player 1' : 'Player 2');
   const initial = (slot) => (nameOf(slot).trim()[0] || '?').toUpperCase();
+  const colorOf = (slot) => S?.players?.[slot]?.color || COLOR[slot];
   const avatar = (slot, cls = '', dot = false) =>
-    `<span class="av ${cls}" style="--c:${COLOR[slot]}">${esc(initial(slot))}${dot ? `<i class="dot ${S?.players[slot]?.online ? 'on' : ''}"></i>` : ''}</span>`;
+    `<span class="av ${cls}" style="--c:${colorOf(slot)}">${esc(initial(slot))}${dot ? `<i class="dot ${S?.players[slot]?.online ? 'on' : ''}"></i>` : ''}</span>`;
 
   function ago(t) {
     if (!t) return '';
@@ -122,7 +132,7 @@
       if (st) applyState(st, null);
       return true;
     } catch (e) {
-      if (!quiet) toast(esc(e.message), 'err');
+      if (!quiet) { toast(esc(e.message), 'err'); fx('error', 'error'); }
       if (e.status === 403 || (e.status === 404 && /Crew/.test(e.message))) leave('This phone was disconnected from the crew.');
       return false;
     }
@@ -152,6 +162,7 @@
     S = state;
     me = state.you;
     render();
+    if (!applyState.pushed && S?.you) { applyState.pushed = true; setTimeout(refreshPush, 1500); }
     if (event && !seenEvents.has(event.id)) {
       seenEvents.add(event.id);
       if (event.by !== me) onPartnerEvent(event);
@@ -159,9 +170,10 @@
   }
 
   function onPartnerEvent(ev) {
-    if (navigator.vibrate) navigator.vibrate(ev.type === 'complete' ? [60, 40, 120] : 40);
     if (ev.type === 'complete') celebrate(ev.title, ev.by, ev.hearts);
-    else toast(`${avatar(ev.by)}<span>${esc(ev.text)}</span>`, '', ev.missionId);
+    else fx('notify', 'notify');
+    if (ev.type === 'complete') return;
+    toast(`${avatar(ev.by)}<span>${esc(ev.text)}</span>`, '', ev.missionId);
   }
 
   // ---------- map ----------
@@ -171,8 +183,10 @@
     const v = store.view || DEFAULT_VIEW;
     map = new maplibregl.Map({
       container: 'map', style, center: v.c, zoom: v.z, maxPitch: 60,
-      attributionControl: { compact: true }, dragRotate: true,
+      attributionControl: false, dragRotate: true,
     });
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+    map.once('load', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
     map.on('click', onMapClick);
     map.on('moveend', () => { store.view = { c: map.getCenter().toArray(), z: map.getZoom() }; persist(); });
     render();
@@ -181,30 +195,115 @@
   function onMapClick(e) {
     if (!S) return;
     if (e.originalEvent?.target?.closest?.('.mk')) return;
+    if (focusId) { closeQuest(); fx('close', null); return; }
+    if (sideOpen && window.innerWidth < 900) { setSide(false); return; }
     if (sheetKind && sheetKind !== 'form') { closeSheet(); return; }
+    fx('drop', 'medium');
     startDraft({ lat: e.lngLat.lat, lng: e.lngLat.lng });
   }
 
   function missionEl(m, extra = '') {
     const el = document.createElement('div');
     el.className = 'mk';
-    el.innerHTML = `<div class="mission-pin ${extra}"><div class="drop"></div><div class="glyph">${icon(m.category)}</div>${m.hearts ? `<div class="badge">${m.hearts}♥</div>` : ''}</div>`;
+    el.innerHTML = pinHtml(m, extra);
     return el;
+  }
+  const pinHtml = (m, extra = '') =>
+    `<div class="mission-pin ${extra}"><div class="drop"></div><div class="glyph">${icon(m.category)}</div><div class="badge">${icon('heartFill')}</div></div>`;
+
+  // ---------- quest popup (tap a pin) ----------
+  // The pin gets two curved brackets, your distance underneath, and a see-through window beside it.
+  let focusId = null;
+  const arc = (a1, a2, r = 40, c = 48) => {
+    const pt = (a) => [c + r * Math.cos((a * Math.PI) / 180), c + r * Math.sin((a * Math.PI) / 180)].map((v) => v.toFixed(2)).join(' ');
+    return `M ${pt(a1)} A ${r} ${r} 0 0 1 ${pt(a2)}`;
+  };
+  const ARCS = `<svg class="q-arcs" viewBox="0 0 96 96"><g fill="none" stroke-linecap="round">
+      <path d="${arc(118, 242)}" stroke="rgba(10,11,26,.55)" stroke-width="8"/><path d="${arc(-62, 62)}" stroke="rgba(10,11,26,.55)" stroke-width="8"/>
+      <path d="${arc(118, 242)}" stroke="#fff" stroke-width="4.5"/><path d="${arc(-62, 62)}" stroke="#fff" stroke-width="4.5"/></g></svg>`;
+
+  function questTag(m) {
+    if (m.status === 'done') return ['COMPLETE', 'done'];
+    return Date.now() - m.createdAt < 48 * 3600 * 1000 ? ['NEW QUEST', ''] : ['QUEST', ''];
+  }
+
+  function questEl(m) {
+    const el = document.createElement('div');
+    el.className = 'mk quest';
+    const showDist = store.shareLoc && myPos;
+    const [tag, tagCls] = questTag(m);
+    el.innerHTML = `
+      <div class="q-pin">${ARCS}${pinHtml(m, m.status === 'done' ? 'done' : '')}
+        ${showDist ? `<div class="q-dist">${fmtDist(distM(myPos, m))}</div>` : ''}
+      </div>
+      <div class="q-side">
+        <div class="q-win">
+          <span class="q-tag ${tagCls}">${tag}</span>
+          <div class="q-head"><span class="q-av" style="--c:${colorOf(m.createdBy)}">${esc(initial(m.createdBy))}</span><h3>${esc(m.title)}</h3></div>
+          <div class="q-love"><span class="q-plus">+${hearts(m.hearts)}</span>${esc(nameOf(m.createdBy))} will appreciate this</div>
+          ${m.note ? `<div class="q-note">${esc(m.note)}</div>` : ''}
+          <div class="q-addr">${icon('pin')}<span>${esc(m.address || 'Dropped pin')}</span></div>
+        </div>
+        <div class="q-acts">
+          <button data-q="go">${icon('nav')} Go</button>
+          ${m.status === 'done' ? `<button data-q="reopen">${icon('undo')} Reopen</button>` : `<button data-q="done">${icon('check')} Done</button>`}
+          <button data-q="more" aria-label="More">•••</button>
+        </div>
+      </div>`;
+    el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const a = b.dataset.q;
+      if (a === 'go') { closeQuest(); startRoute(m); }
+      else if (a === 'more') { fx('open', 'light'); openCardSheet(m.id); }
+      else if (a === 'reopen') { fx('tap', 'light'); op({ type: 'reopenMission', id: m.id }); }
+      else if (a === 'done' && await op({ type: 'completeMission', id: m.id })) { closeQuest(); celebrate(m.title, me, m.hearts); }
+    }));
+    el.addEventListener('click', (ev) => ev.stopPropagation());
+    return el;
+  }
+
+  function openQuest(id) {
+    const m = S?.missions.find((x) => x.id === id);
+    if (!m || !map) return;
+    if (sheetKind) closeSheet();
+    if (m.status === 'done' && filter !== 'done') filter = 'done';
+    focusId = id;
+    renderTop();
+    renderMissionMarkers();
+    // park the pin on the left so the window has room on the right
+    const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
+    const px = w >= 900 ? w * 0.36 : 104;
+    map.setPadding({ left: 0, right: 0, top: 0, bottom: 0 });
+    map.easeTo({ center: [m.lng, m.lat], offset: [px - w / 2, h * 0.44 - h / 2], zoom: Math.max(map.getZoom(), 15.5), duration: 650 });
+  }
+  function closeQuest() {
+    if (!focusId) return;
+    focusId = null;
+    renderMissionMarkers();
+    if (S) renderTop();
   }
 
   function renderMissionMarkers() {
     if (!map || !S) return;
     const want = new Map();
-    for (const m of S.missions) if (m.status === 'open' || filter === 'done') want.set(m.id, m);
+    for (const m of S.missions) if (m.status === 'open' || filter === 'done' || m.id === focusId) want.set(m.id, m);
+    if (focusId && !want.has(focusId)) focusId = null;
     for (const [id, mk] of missionMarkers) if (!want.has(id)) { mk.remove(); missionMarkers.delete(id); }
     for (const m of want.values()) {
-      const sig = `${m.category}|${m.hearts}|${m.status}|${m.lat}|${m.lng}|${openId === m.id}`;
+      const focused = focusId === m.id;
+      const sig = `${m.category}|${m.hearts}|${m.status}|${m.lat}|${m.lng}|${openId === m.id}|${focused ? [m.title, m.note, m.address, nameOf(m.createdBy), colorOf(m.createdBy), store.shareLoc && myPos ? fmtDist(distM(myPos, m)) : ''].join('|') : ''}`;
       const cur = missionMarkers.get(m.id);
       if (cur && cur._sig === sig) continue;
       cur?.remove();
-      const el = missionEl(m, `${m.status === 'done' ? 'done' : ''} ${openId === m.id ? 'sel' : ''}`);
-      el.addEventListener('click', (ev) => { ev.stopPropagation(); openCard(m.id); });
-      const mk = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 6] }).setLngLat([m.lng, m.lat]).addTo(map);
+      let mk;
+      if (focused) {
+        mk = new maplibregl.Marker({ element: questEl(m), anchor: 'top-left', offset: [-48, -72] }).setLngLat([m.lng, m.lat]).addTo(map);
+        mk.getElement().style.zIndex = 5;
+      } else {
+        const el = missionEl(m, `${m.status === 'done' ? 'done' : ''} ${openId === m.id ? 'sel' : ''}`);
+        el.addEventListener('click', (ev) => { ev.stopPropagation(); fx('open', 'light'); openQuest(m.id); });
+        mk = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 6] }).setLngLat([m.lng, m.lat]).addTo(map);
+      }
       mk._sig = sig;
       missionMarkers.set(m.id, mk);
     }
@@ -228,31 +327,105 @@
         mk.setLngLat([pos.lng, pos.lat]).addTo(map);
       }
       const el = mk.getElement();
-      el.style.setProperty('--c', COLOR[slot]);
+      el.style.setProperty('--c', colorOf(slot));
       el.classList.toggle('stale', stale);
       el.innerHTML = `<div class="ring"><div class="face">${esc(initial(slot))}</div></div><div class="tagname">${esc(label)}</div>`;
       mk.setLngLat([pos.lng, pos.lat]);
     }
   }
 
+  // ---------- Bond: the crew's shared level ----------
+  // Every completed mission adds its hearts. Taking turns (finishing right after your partner did) adds +1.
+  const BOND = [
+    [0, 'First Date'], [5, 'Partners in Crime'], [12, 'Ride or Die'], [22, 'Getaway Duo'], [35, 'Power Couple'],
+    [52, 'City Sweethearts'], [74, 'Bonnie & Clyde Energy'], [100, 'Legends of the Strip'], [135, 'Till the Wheels Fall Off'],
+  ];
+  function bond(missions = S?.missions || []) {
+    let xp = 0, prev = null, combos = 0;
+    for (const m of missions.filter((x) => x.status === 'done' && x.doneAt).sort((a, b) => a.doneAt - b.doneAt)) {
+      xp += m.hearts;
+      if (prev && prev !== m.doneBy) { xp += 1; combos++; }
+      prev = m.doneBy;
+    }
+    let lv = 0;
+    while (lv + 1 < BOND.length && xp >= BOND[lv + 1][0]) lv++;
+    // past the last title, keep levelling every 40 hearts
+    const extra = lv === BOND.length - 1 ? Math.floor((xp - BOND[lv][0]) / 40) : 0;
+    const base = BOND[lv][0] + extra * 40;
+    const next = lv + 1 < BOND.length ? BOND[lv + 1][0] : base + 40;
+    return { xp, level: lv + 1 + extra, title: BOND[lv][1], into: xp - base, span: next - base, nextTitle: BOND[lv + 1]?.[1] || BOND[lv][1], combos, turnBonusNext: prev && prev === me };
+  }
+  let lastBondLevel = null;
+  function checkBond() {
+    const b = bond();
+    if (lastBondLevel != null && b.level > lastBondLevel) {
+      const line = `<div class="lvl-up">${icon('heartFill')} BOND LEVEL ${b.level} · ${esc(b.title.toUpperCase())}</div>`;
+      const cel = $('#celebrate .cel');
+      if (cel && !$('#celebrate').classList.contains('hidden')) cel.insertAdjacentHTML('beforeend', line);
+      else toast(`${icon('heartFill')}<span>Bond level ${b.level} · <b>${esc(b.title)}</b></span>`);
+    }
+    lastBondLevel = b.level;
+  }
+
   // ---------- top bar & floating controls ----------
+  let sideOpen = window.innerWidth >= 900;
+  const TITLES = { open: 'MISSIONS', done: 'COMPLETED' };
   function renderTop() {
     if (!S) return;
     const open = S.missions.filter((m) => m.status === 'open').length;
-    $('#nOpen').textContent = `(${open})`;
-    $('#nDone').textContent = `(${S.missions.length - open})`;
-    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === filter));
+    document.querySelectorAll('.rail button').forEach((b) => {
+      const t = b.dataset.tab;
+      b.classList.toggle('on', t === 'crew' ? sheetKind === 'crew' : t === filter && (sideOpen || sheetKind !== 'crew'));
+      b.innerHTML = icon({ open: 'book', done: 'trophy', crew: 'users' }[t]) + (t === 'open' && open ? `<span class="badge-n">${open}</span>` : '');
+    });
+    $('#side').classList.toggle('open', sideOpen);
+    document.body.classList.toggle('side-open', sideOpen);
+    $('#sideTitle').textContent = TITLES[filter];
+    $('#findPartner span').textContent = S.players[partner()].joined ? `Find ${nameOf(partner())}` : 'Find partner';
+    renderSideList();
     const p = partner();
-    $('#crewChip').innerHTML = `<span class="avatars">${avatar(me, '', true)}${avatar(p, '', true)}</span><span class="names">${esc(nameOf(me))} &amp; ${esc(S.players[p].joined ? nameOf(p) : '…')}</span>`;
+    const b = bond();
+    const C = 2 * Math.PI * 10, frac = b.into / b.span;
+    const stat = (n, slot) => `<span class="st"><span class="sh">${icon('heartFill')}</span>${n}<span class="dotc" style="--c:${colorOf(slot)}">${esc(initial(slot))}</span></span>`;
+    $('#stats').innerHTML = `
+      ${stat(score(me), me)}
+      ${S.players[p].joined ? stat(score(p), p) : ''}
+      <span class="st" title="${esc(b.title)}"><small>LV</small>${b.level}<svg class="ring" viewBox="0 0 26 26"><circle cx="13" cy="13" r="10" fill="rgba(14,16,36,.55)" stroke="rgba(255,255,255,.25)" stroke-width="3"/><circle cx="13" cy="13" r="10" fill="none" stroke="#ff6fae" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(C * frac).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 13 13)"/><path d="M13 16.6s-3.6-2.2-3.6-4.6a2 2 0 0 1 3.6-1.2 2 2 0 0 1 3.6 1.2c0 2.4-3.6 4.6-3.6 4.6z" fill="#fff"/></svg></span>`;
+  }
+  function renderSideList() {
+    const done = filter === 'done';
+    let items = S.missions.filter((m) => (done ? m.status === 'done' : m.status === 'open'));
+    if (done) items.sort((a, b) => b.doneAt - a.doneAt);
+    else if (myPos) items.sort((a, b) => distM(myPos, a) - distM(myPos, b));
+    else items.sort((a, b) => b.createdAt - a.createdAt);
+    const el = $('#sideList');
+    el.innerHTML = items.map((m) => `
+      <button class="s-item ${done ? 'done' : ''} ${focusId === m.id ? 'on' : ''}" data-id="${m.id}">
+        <span class="s-ic">${icon(done ? 'check' : m.category)}</span>
+        <span class="s-t">${esc(m.title)}</span>
+        ${!done && myPos && store.shareLoc ? `<span class="s-d">${distTo(m)}</span>` : ''}
+      </button>`).join('') || `<p class="s-empty">${done ? 'Finished missions land here.' : 'Nothing open. Tap the map to drop a pin.'}</p>`;
+    el.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => {
+      fx('tap', 'select');
+      if (window.innerWidth < 900) setSide(false);
+      openQuest(b.dataset.id);
+    }));
+  }
+  function setSide(open, tab) {
+    if (tab) filter = tab;
+    sideOpen = open;
+    if (open && sheetKind && window.innerWidth < 900) closeSheet();
+    renderTop();
+    renderMissionMarkers();
   }
 
   function render() {
     if (route) { const rm = routeMission(); if (!rm || rm.status === 'done') endRoute(); }
     renderTop();
+    checkBond();
     renderMissionMarkers();
     renderPlayers();
-    if (sheetKind === 'list') renderList();
-    else if (sheetKind === 'card') {
+    if (sheetKind === 'card') {
       if (S.missions.some((m) => m.id === openId)) renderCard();
       else closeSheet();
     } else if (sheetKind === 'crew' && !$('#sheetBody').contains(document.activeElement)) renderCrew();
@@ -266,6 +439,8 @@
     sheet.setAttribute('aria-hidden', 'false');
     document.body.classList.add('sheet-open');
     document.body.classList.toggle('drafting', kind === 'form');
+    AU.music.duck(true);
+    if (S) renderTop();
   }
   function closeSheet() {
     if (sheetKind === 'form') clearDraft();
@@ -275,6 +450,8 @@
     sheet.classList.remove('open');
     sheet.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('sheet-open', 'drafting');
+    AU.music.duck(false);
+    if (S) renderTop();
     if (was) renderMissionMarkers();
     const pd = map?.getPadding();
     if (pd && (pd.left || pd.bottom || pd.top || pd.right)) map.easeTo({ padding: { left: 0, bottom: 0, top: 0, right: 0 }, duration: 300 });
@@ -288,16 +465,17 @@
     g.addEventListener('pointermove', (e) => { if (y0 != null) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
     g.addEventListener('pointerup', (e) => {
       const dy = e.clientY - y0; y0 = null; sheet.style.transform = '';
-      if (dy > 80 || Math.abs(dy) < 5) closeSheet();
+      if (dy > 80 || Math.abs(dy) < 5) { fx('close', 'light'); closeSheet(); }
     });
   })();
 
   const head = (title, sub) =>
     `<div class="sheet-head"><div><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div><button class="x" data-close aria-label="Close">${icon('x')}</button></div>`;
-  $('#sheetBody').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
+  $('#sheetBody').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) { fx('close', 'light'); closeSheet(); } });
 
   // ---------- new / edit mission ----------
   function startDraft(at, existing) {
+    closeQuest();
     if (!draft) {
       draft = existing
         ? { id: existing.id, title: existing.title, category: existing.category, hearts: existing.hearts, note: existing.note, address: existing.address, lat: existing.lat, lng: existing.lng }
@@ -315,7 +493,7 @@
     if (!draftMarker) {
       const el = missionEl({ category: draft.category }, 'draft');
       draftMarker = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 6], draggable: true }).setLngLat([lng, lat]).addTo(map);
-      draftMarker.on('dragend', () => { const p = draftMarker.getLngLat(); setDraftLocation(p.lat, p.lng); });
+      draftMarker.on('dragend', () => { fx('drop', 'light'); const p = draftMarker.getLngLat(); setDraftLocation(p.lat, p.lng); });
     } else draftMarker.setLngLat([lng, lat]);
     updateWhere();
     if (!address) reverseGeocode(lat, lng);
@@ -359,13 +537,15 @@
     const body = $('#sheetBody');
     $('#questIn').addEventListener('input', (e) => { draft.title = e.target.value; updatePost(); });
     $('#noteIn').addEventListener('input', (e) => { draft.note = e.target.value; });
-    $('#noteBtn').addEventListener('click', (e) => { e.currentTarget.classList.add('hidden'); $('#noteIn').classList.remove('hidden'); $('#noteIn').focus(); });
+    $('#noteBtn').addEventListener('click', (e) => { fx('tap', 'light'); e.currentTarget.classList.add('hidden'); $('#noteIn').classList.remove('hidden'); $('#noteIn').focus(); });
     body.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => {
+      if (draft.category !== b.dataset.cat) fx('select', 'select');
       draft.category = b.dataset.cat;
       body.querySelectorAll('[data-cat]').forEach((x) => x.classList.toggle('on', x === b));
       if (draftMarker) $('.glyph', draftMarker.getElement()).innerHTML = icon(draft.category);
     }));
     body.querySelectorAll('[data-h]').forEach((b) => b.addEventListener('click', () => {
+      if (draft.hearts !== Number(b.dataset.h)) fx('select', 'select');
       draft.hearts = Number(b.dataset.h);
       body.querySelectorAll('[data-h]').forEach((x) => x.classList.toggle('on', x === b));
     }));
@@ -415,6 +595,7 @@
         const p = f.properties;
         const label = p.name || [p.housenumber, p.street].filter(Boolean).join(' ');
         box.innerHTML = '';
+        fx('drop', 'medium');
         $('#whereIn').blur();
         setDraftLocation(f.geometry.coordinates[1], f.geometry.coordinates[0], label);
         map.easeTo({ zoom: Math.max(map.getZoom(), 15) });
@@ -440,13 +621,15 @@
     $('#postBtn').disabled = true;
     const ok = await op(d.id ? { type: 'updateMission', id: d.id, mission } : { type: 'addMission', mission });
     if (!ok) { updatePost(); return; }
+    fx('post', 'success');
     toast(d.id ? 'Mission updated' : `Mission sent to ${esc(nameOf(partner()))}`);
     closeSheet();
   }
 
   // ---------- mission card ----------
-  function openCard(id) {
+  function openCardSheet(id) {
     if (sheetKind === 'form') clearDraft();
+    focusId = null;
     openId = id;
     showSheet('card');
     renderCard();
@@ -464,7 +647,7 @@
     const done = m.status === 'done';
     const dist = distTo(m);
     $('#sheetBody').innerHTML = `
-      ${head(done ? 'MISSION LOG' : 'MISSION', '')}
+      ${head('DETAILS', '')}
       <div class="card">
         <div class="eyebrow ${done ? 'done' : ''}">${done ? 'Mission complete' : 'Active mission'} · ${CAT_NAME[m.category]}</div>
         <div class="card-title">${avatar(m.createdBy, 'lg')}<h3>${esc(m.title)}</h3></div>
@@ -482,13 +665,13 @@
         ? `<button class="btn ghost" style="width:100%" id="cReopen">${icon('undo')} Reopen mission</button>`
         : `<button class="cta" id="cDone">${icon('check')} MISSION COMPLETE</button>`}`;
     $('#cNav').addEventListener('click', () => startRoute(m));
-    $('#cEdit').addEventListener('click', () => { closeSheet(); startDraft({ lat: m.lat, lng: m.lng, address: m.address }, m); });
+    $('#cEdit').addEventListener('click', () => { fx('tap', 'light'); closeSheet(); startDraft({ lat: m.lat, lng: m.lng, address: m.address }, m); });
     $('#cDel').addEventListener('click', async (e) => {
       const b = e.currentTarget;
-      if (!b.dataset.sure) { b.dataset.sure = 1; b.innerHTML = 'Sure?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerHTML = `${icon('trash')} Delete`; } }, 2500); return; }
-      if (await op({ type: 'deleteMission', id: m.id })) { toast('Mission removed'); closeSheet(); }
+      if (!b.dataset.sure) { fx('tap', 'medium'); b.dataset.sure = 1; b.innerHTML = 'Sure?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerHTML = `${icon('trash')} Delete`; } }, 2500); return; }
+      if (await op({ type: 'deleteMission', id: m.id })) { fx('close', 'heavy'); toast('Mission removed'); closeSheet(); }
     });
-    $('#cReopen')?.addEventListener('click', () => op({ type: 'reopenMission', id: m.id }));
+    $('#cReopen')?.addEventListener('click', () => { fx('tap', 'light'); op({ type: 'reopenMission', id: m.id }); });
     $('#cDone')?.addEventListener('click', async () => {
       if (await op({ type: 'completeMission', id: m.id })) { celebrate(m.title, me, m.hearts); closeSheet(); }
     });
@@ -512,6 +695,7 @@
       return;
     }
     route = { id: m.id, mode: store.routeMode, arrived: false };
+    fx('route', 'medium');
     closeSheet();
     document.body.classList.add('routing');
     fetchRoute(true);
@@ -580,7 +764,7 @@
     const left = distM(myPos, m);
     if (!route.arrived && left < 35) {
       route.arrived = true;
-      if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+      fx('arrive', 'heavy');
       renderRouteHud();
     }
     if (!route.loading && route.from && distM(route.from, myPos) > 25 && Date.now() - route.t > 8000) fetchRoute(false);
@@ -614,14 +798,15 @@
           ? `<button class="btn ok" id="rhDone">${icon('check')} Complete</button>`
           : `<button class="btn ghost" id="rhFit">${icon('nav')} Overview</button>`}
       </div>`;
-    $('#rhEnd').addEventListener('click', endRoute);
-    $('#rhOpen').addEventListener('click', () => openCard(m.id));
-    $('#rhFit')?.addEventListener('click', fitRoute);
+    $('#rhEnd').addEventListener('click', () => { fx('close', 'light'); endRoute(); });
+    $('#rhOpen').addEventListener('click', () => { fx('open', 'light'); openQuest(m.id); });
+    $('#rhFit')?.addEventListener('click', () => { fx('tap', 'light'); fitRoute(); });
     $('#rhDone')?.addEventListener('click', async () => {
       if (await op({ type: 'completeMission', id: m.id })) { celebrate(m.title, me, m.hearts); endRoute(); }
     });
     el.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
       if (route.mode === b.dataset.mode) return;
+      fx('select', 'select');
       route.mode = store.routeMode = b.dataset.mode;
       persist();
       fetchRoute(true);
@@ -629,36 +814,43 @@
   }
 
   // ---------- mission list ----------
-  function openList(which) {
-    filter = which;
-    renderTop();
-    renderMissionMarkers();
-    if (sheetKind === 'form') clearDraft();
-    openId = null;
-    showSheet('list');
-    renderList();
-  }
-
-  function renderList() {
-    const done = filter === 'done';
-    let items = S.missions.filter((m) => (done ? m.status === 'done' : m.status === 'open'));
-    if (done) items.sort((a, b) => b.doneAt - a.doneAt);
-    else if (myPos) items.sort((a, b) => distM(myPos, a) - distM(myPos, b));
-    else items.sort((a, b) => b.createdAt - a.createdAt);
-    $('#sheetBody').innerHTML = `
-      ${head(done ? 'COMPLETED' : 'ACTIVE MISSIONS', done ? `${items.length} done together` : 'Closest first')}
-      <div class="list">${items.map((m) => `
-        <button class="item ${done ? 'done' : ''}" data-id="${m.id}">
-          <span class="cat-ic">${icon(done ? 'check' : m.category)}</span>
-          <span><div class="t">${esc(m.title)}</div><div class="s">${done ? `${esc(nameOf(m.doneBy))} · ${ago(m.doneAt)}` : `For ${esc(nameOf(m.createdBy))} · ${esc(m.address || '')}`}</div></span>
-          <span class="r"><span>${hearts(m.hearts)}</span>${!done && myPos ? `<span class="d">${distTo(m)}</span>` : ''}</span>
-        </button>`).join('') || `<div class="empty"><b>${done ? 'NOTHING YET' : 'ALL CLEAR'}</b>${done ? 'Finished missions land here.' : 'Tap the map to drop a pin and post a mission.'}</div>`}
-      </div>`;
-    $('#sheetBody').querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => openCard(b.dataset.id)));
-  }
-
   // ---------- crew ----------
+  // ---------- notifications when the app is closed (Web Push) ----------
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  function pushState() {
+    if (!window.DUO_PUSH?.url || !backend.savePush) return 'unavailable';
+    if (isIOS && !standalone()) return 'install';
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
+    if (Notification.permission === 'denied') return 'denied';
+    return store.push && Notification.permission === 'granted' ? 'on' : 'off';
+  }
+  const b64uBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  async function pushSubscription() {
+    const reg = await navigator.serviceWorker.ready;
+    return (await reg.pushManager.getSubscription())
+      || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(window.DUO_PUSH.vapidPublicKey) });
+  }
+  async function enablePush() {
+    if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') throw new Error('Notifications weren’t allowed');
+    const sub = await pushSubscription();
+    await backend.savePush(store.code, store.device, sub.toJSON());
+    store.push = true; persist();
+    toast(`${icon('bell')}<span>Notifications on</span>`);
+  }
+  async function disablePush() {
+    store.push = false; persist();
+    try { await backend.removePush(store.code, store.device); } catch {}
+    try { await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); } catch {}
+  }
+  // keep the saved subscription fresh (browsers rotate them now and then)
+  async function refreshPush() {
+    if (pushState() !== 'on') return;
+    try { await backend.savePush(store.code, store.device, (await pushSubscription()).toJSON()); } catch {}
+  }
+
   function openCrew() {
+    closeQuest();
     if (sheetKind === 'form') clearDraft();
     openId = null;
     showSheet('crew');
@@ -672,37 +864,51 @@
   function renderCrew() {
     const p = partner();
     const pj = S.players[p].joined;
+    const b = bond();
     const row = (slot) => {
       const pl = S.players[slot];
       const isMe = slot === me;
       const loc = pl.loc;
       const status = !pl.joined ? 'Hasn’t joined yet'
-        : `${pl.online ? 'Online' : 'Offline'}${loc ? ` · seen ${ago(loc.t)}` : isMe ? '' : ' · location hidden'}${!isMe && loc && myPos ? ` · ${fmtDist(distM(myPos, loc))} away` : ''}`;
+        : `${pl.online ? 'Online' : 'Offline'}${!isMe && loc && myPos ? ` · ${fmtDist(distM(myPos, loc))} away` : ''}`;
       return `<div class="player-row">
         ${avatar(slot, 'lg', true)}
         <div class="info">
           <div class="field"><input data-name="${slot}" maxlength="24" value="${esc(pl.joined ? pl.name : '')}" placeholder="${slot === 'p1' ? 'Player 1' : 'Player 2'} name" /></div>
-          <div class="sub">${isMe ? '<span class="tag">YOU</span>' : ''}<span>${esc(status)}</span></div>
+          <div class="sub">${isMe ? '<span class="tag">YOU</span>' : ''}<span>${esc(status)}</span><span class="pts">${icon('heartFill')} ${score(slot)}</span></div>
+          <div class="swatches">${PALETTE.map((c) => `<button class="sw ${c === colorOf(slot) ? 'on' : ''}" data-sw="${slot}" data-c="${c}" style="--c:${c}" aria-label="Colour"></button>`).join('')}</div>
         </div>
-        <div class="score">${score(slot)}<small>HEARTS</small></div>
       </div>`;
     };
     const link = `${location.origin}${location.pathname}?join=${S.code}`;
+    const ps = pushState();
+    const pushText = {
+      unavailable: 'Not switched on for this app yet.',
+      install: 'On iPhone: add Duo to your Home Screen first, then open it from there.',
+      unsupported: 'This browser can’t show notifications.',
+      denied: 'Blocked — allow notifications for this site in your phone’s settings.',
+      on: `You’ll get a ping when ${esc(nameOf(p))} posts or finishes a mission.`,
+      off: 'Get pinged even when the app is closed.',
+    }[ps];
+    const song = AU.music.songName;
     $('#sheetBody').innerHTML = `
-      ${head('YOUR CREW', 'Either of you can rename either player')}
+      ${head('YOUR CREW', '')}
       <div class="panel">${row(me)}${row(p)}</div>
-      <div class="panel">
-        <label class="lbl">Crew code</label>
-        <div class="code">${esc(S.code)}</div>
-        ${pj ? '' : `<p class="waiting">Waiting for your partner — send them the invite.</p>`}
-        <div class="row">
-          <button class="btn" id="shareInv">${icon('share')} Share invite</button>
-          <button class="btn ghost" id="copyInv">Copy link</button>
-        </div>
+      <div class="panel bond">
+        <div class="bond-top"><span class="bond-lv">LV ${b.level}</span><b>${esc(b.title)}</b><span class="bond-xp">${icon('heartFill')} ${b.xp}</span></div>
+        <div class="bond-track"><i style="width:${Math.round((b.into / b.span) * 100)}%"></i></div>
+        <p>${b.span - b.into} ♥ to <b>${esc(b.nextTitle)}</b> · take turns finishing missions for a bonus ♥${b.turnBonusNext ? ` — it’s ${esc(nameOf(p))}’s turn` : ''}</p>
       </div>
-      <div class="panel switch">
-        <div><b>Share my live location</b><p>${geoError ? esc(geoError) : `${esc(nameOf(p))} sees you on the map while the app is open.`}</p></div>
-        <button class="toggle ${store.shareLoc ? 'on' : ''}" id="locTog" aria-label="Share location"></button>
+      <div class="panel">
+        ${pj ? `<div class="invite-mini"><span>Crew code <b>${esc(S.code)}</b></span><button class="btn ghost sm" id="shareInv">${icon('share')} Invite</button></div>`
+          : `<label class="lbl">Crew code</label><div class="code">${esc(S.code)}</div><p class="waiting">Send this to your partner so they can join.</p><button class="btn" style="width:100%" id="shareInv">${icon('share')} Share invite</button>`}
+      </div>
+      <div class="panel settings">
+        <div class="switch"><div><b>Share my live location</b><p>${geoError ? esc(geoError) : `${esc(nameOf(p))} sees you on the map while the app is open.`}</p></div><button class="toggle ${store.shareLoc ? 'on' : ''}" id="locTog" aria-label="Share location"></button></div>
+        <div class="switch"><div><b>Notifications</b><p>${pushText}</p></div>${['on', 'off'].includes(ps) ? `<button class="toggle ${ps === 'on' ? 'on' : ''}" id="pushTog" aria-label="Notifications"></button>` : ''}</div>
+        <div class="switch"><div><b>Map music</b><p>${song ? `Your song: ${esc(song)}` : 'Built-in “Night Drive” synth loop'}</p></div><button class="toggle ${AU.music.on ? 'on' : ''}" id="musTog" aria-label="Map music"></button></div>
+        <div class="song-row"><label class="btn ghost sm" for="songIn">${icon('music')} ${song ? 'Change song' : 'Choose a song from your phone'}</label>${song ? '<button class="btn ghost sm" id="songClr">Use built-in</button>' : ''}<input type="file" id="songIn" accept="audio/*" hidden></div>
+        <div class="switch"><div><b>Sounds &amp; haptics</b><p>Little clicks and buzzes when you tap things.</p></div><button class="toggle ${AU.sfxOn ? 'on' : ''}" id="sfxTog" aria-label="Sounds"></button></div>
       </div>
       <button class="leave" id="leave">Leave crew on this phone</button>`;
     const body = $('#sheetBody');
@@ -715,20 +921,43 @@
       inp.addEventListener('change', commit);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
     });
+    body.querySelectorAll('[data-sw]').forEach((btn) => btn.addEventListener('click', () => {
+      if (colorOf(btn.dataset.sw) === btn.dataset.c) return;
+      fx('select', 'select');
+      op({ type: 'recolor', slot: btn.dataset.sw, color: btn.dataset.c });
+    }));
     $('#shareInv').addEventListener('click', async () => {
+      fx('tap', 'light');
       const text = `Join my Duo Missions crew — code ${S.code}`;
       if (navigator.share) { try { await navigator.share({ title: 'Duo Missions', text, url: link }); } catch {} }
       else copy(link);
     });
-    $('#copyInv').addEventListener('click', () => copy(link));
-    $('#locTog').addEventListener('click', (e) => {
+    const toggle = (id, fn) => $(id)?.addEventListener('click', (e) => { fx('select', 'select'); fn(e.currentTarget); });
+    toggle('#locTog', (el) => {
       store.shareLoc = !store.shareLoc; persist();
-      e.currentTarget.classList.toggle('on', store.shareLoc);
+      el.classList.toggle('on', store.shareLoc);
       if (store.shareLoc) { startGeo(); sendLoc(true); } else op({ type: 'loc', off: true }, { quiet: true });
     });
+    toggle('#pushTog', async () => {
+      try { if (pushState() === 'on') await disablePush(); else await enablePush(); }
+      catch (e) { toast(esc(e.message || 'Couldn’t change notifications'), 'err'); }
+      renderCrew();
+    });
+    toggle('#musTog', () => { AU.music.setOn(!AU.music.on); renderMusicFab(); renderCrew(); });
+    toggle('#sfxTog', () => { AU.setSfx(!AU.sfxOn); renderCrew(); });
+    $('#songIn').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      await AU.music.setSong(f);
+      if (!AU.music.on) { AU.music.setOn(true); renderMusicFab(); }
+      fx('post', 'success');
+      toast(`${icon('music')}<span>Now playing on your map: <b>${esc(AU.music.songName)}</b></span>`);
+      renderCrew();
+    });
+    $('#songClr')?.addEventListener('click', async () => { fx('tap', 'light'); await AU.music.clearSong(); renderCrew(); });
     $('#leave').addEventListener('click', (e) => {
       const b = e.currentTarget;
-      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = `Tap again to leave — rejoin anytime with ${S.code}`; return; }
+      if (!b.dataset.sure) { fx('tap', 'medium'); b.dataset.sure = 1; b.textContent = `Tap again to leave — rejoin anytime with ${S.code}`; return; }
       leave();
     });
   }
@@ -747,6 +976,7 @@
       geoError = '';
       myPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
       renderPlayers();
+      if (focusId) renderMissionMarkers();
       sendLoc();
       updateRoute();
       if (!centeredOnMe && map && !store.view) map.jumpTo({ center: [myPos.lng, myPos.lat], zoom: 15 });
@@ -774,7 +1004,7 @@
     const el = document.createElement('div');
     el.className = `toast ${kind}`;
     el.innerHTML = html;
-    if (missionId) el.addEventListener('click', () => { if (S.missions.some((m) => m.id === missionId)) openCard(missionId); });
+    if (missionId) el.addEventListener('click', () => { if (S.missions.some((m) => m.id === missionId)) openQuest(missionId); });
     $('#toasts').prepend(el);
     while ($('#toasts').children.length > 3) $('#toasts').lastChild.remove();
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 350); }, 3800);
@@ -784,6 +1014,8 @@
     const c = $('#celebrate');
     c.innerHTML = `<div class="cel"><div class="big">MISSION<br>COMPLETE</div><div class="what">${esc(title)}</div><div class="rew">${hearts(n)} +${n} FOR ${esc(nameOf(by).toUpperCase())}</div></div>`;
     c.classList.remove('hidden', 'out');
+    fx('complete', 'complete');
+    AU.music.duck(true);
     for (let i = 0; i < 14; i++) {
       const h = document.createElement('div');
       h.className = 'floatheart';
@@ -794,7 +1026,7 @@
       c.appendChild(h);
     }
     clearTimeout(celebrate.t);
-    celebrate.t = setTimeout(() => { c.classList.add('out'); setTimeout(() => c.classList.add('hidden'), 400); }, 2800);
+    celebrate.t = setTimeout(() => { c.classList.add('out'); setTimeout(() => c.classList.add('hidden'), 400); if (!sheetKind) AU.music.duck(false); }, 2800);
   }
 
   // ---------- onboarding ----------
@@ -817,7 +1049,6 @@
     }
     ob.innerHTML = `<div class="inner">
       <div class="logo">DUO<small>MISSIONS</small></div>
-      <p class="tagline">Drop pins, post quests, watch each other on the map. Two phones, one live game.</p>
       ${err ? `<p class="err-msg">${esc(err)}</p>` : ''}
       <div class="panel" id="joinPanel">
         <h3>JOIN YOUR PARTNER</h3>
@@ -839,6 +1070,7 @@
       try {
         const r = await backend.createCrew(name, store.device);
         store.code = r.code; persist();
+        fx('post', 'success');
         start();
         setTimeout(openCrew, 400);
       } catch (e) { showOnboard(e.message); }
@@ -860,10 +1092,12 @@
     $('#onboard').classList.add('hidden');
     connect();
     startGeo();
+    AU.music.play();
   }
 
   function leave(msg = '') {
     es?.close(); es = null;
+    AU.music.stop();
     const code = store.code;
     delete store.code; persist();
     if (msg) store.pendingCode = code;
@@ -876,28 +1110,45 @@
   }
 
   // ---------- wire up chrome ----------
-  $('#newBtn').innerHTML = `${icon('plus')} NEW MISSION`;
-  $('#locateMe').innerHTML = icon('locate');
-  $('#findPartner').innerHTML = icon('users');
+  $('#newBtn i').innerHTML = icon('plus');
+  $('#locateMe i').innerHTML = icon('locate');
+  $('#findPartner i').innerHTML = icon('users');
+  const renderMusicFab = () => { const on = AU.music.on; const b = $('#musicFab'); $('i', b).innerHTML = icon(on ? 'music' : 'musicOff'); b.classList.toggle('off', !on); };
+  renderMusicFab();
+  $('#musicFab').addEventListener('click', () => { AU.music.setOn(!AU.music.on); fx('tap', 'light'); renderMusicFab(); if (sheetKind === 'crew') renderCrew(); });
   $('#newBtn').addEventListener('click', () => {
     if (!S) return;
+    fx('drop', 'medium');
+    if (window.innerWidth < 900) setSide(false);
     const c = myPos || (map && { lat: map.getCenter().lat, lng: map.getCenter().lng });
     startDraft(c ? { lat: c.lat, lng: c.lng } : null);
   });
   $('#locateMe').addEventListener('click', () => {
+    fx('tap', 'light');
     startGeo();
     if (myPos) map.flyTo({ center: [myPos.lng, myPos.lat], zoom: Math.max(map.getZoom(), 15) });
     else toast(geoError || 'Finding you…', geoError ? 'err' : '');
   });
   $('#findPartner').addEventListener('click', () => {
+    fx('tap', 'light');
     const p = partner();
     const loc = S?.players[p]?.loc;
     if (loc) map.flyTo({ center: [loc.lng, loc.lat], zoom: Math.max(map.getZoom(), 15) });
     else toast(S?.players[p]?.joined ? `${esc(nameOf(p))} isn’t sharing location right now` : 'Your partner hasn’t joined yet', 'err');
   });
-  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => openList(b.dataset.tab)));
-  $('#crewChip').addEventListener('click', () => (sheetKind === 'crew' ? closeSheet() : openCrew()));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetKind) closeSheet(); });
+  document.querySelectorAll('.rail button').forEach((b) => b.addEventListener('click', () => {
+    const t = b.dataset.tab;
+    if (t === 'crew') {
+      fx(sheetKind === 'crew' ? 'close' : 'open', 'light');
+      if (sheetKind === 'crew') closeSheet(); else { if (window.innerWidth < 900) sideOpen = false; openCrew(); }
+      return;
+    }
+    fx('tap', 'select');
+    if (sheetKind === 'crew') closeSheet();
+    setSide(!(sideOpen && filter === t), t);
+  }));
+  $('#stats').addEventListener('click', () => { fx('open', 'light'); openCrew(); });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (focusId) closeQuest(); else if (sheetKind) closeSheet(); });
   setInterval(() => { if (S) { renderPlayers(); if (sheetKind === 'crew' && !$('#sheetBody').contains(document.activeElement)) renderCrew(); } }, 30000);
 
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -10,3 +10,10 @@ window.DUO_FIREBASE = {
   messagingSenderId: '900286528360',
   appId: '1:900286528360:web:7df12a940e737163c074dd',
 };
+
+// Closed-app notifications: the push worker's URL (push-worker/, Cloudflare) and its public VAPID key.
+// Leave url empty to turn notifications off.
+window.DUO_PUSH = {
+  url: '',
+  vapidPublicKey: 'BA24UPpPd0FDx81nJ7zvhAilu0SEJOw0ntVUNcMhzIBW40mYoaDX83Ts9WEmEE4GRbWUdjRP0g35vFZO9J6VLjc',
+};

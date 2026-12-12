@@ -66,7 +66,7 @@ function snapshot(c, slot) {
   const players = {};
   for (const k of SLOTS) {
     const p = s.players[k];
-    players[k] = { name: p.name, joined: p.joined, loc: p.loc, online: online[k] };
+    players[k] = { name: p.name, joined: p.joined, color: p.color || null, loc: p.loc, online: online[k] };
   }
   return { code: s.code, version: s.version, you: slot, players, missions: s.missions };
 }
@@ -117,6 +117,11 @@ function applyOp(c, slot, op = {}) {
       if (old === name) return;
       P[t].name = name;
       ev = { type: 'rename', text: t === slot ? `${old} is now ${name}` : `${me} renamed ${old} to ${name}` };
+      break;
+    }
+    case 'recolor': {
+      if (!SLOTS.includes(op.slot) || !/^#[0-9a-f]{6}$/.test(op.color || '')) throw new HttpError(400, 'Unknown colour');
+      P[op.slot].color = op.color;
       break;
     }
     case 'addMission': {

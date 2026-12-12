@@ -13,6 +13,7 @@
             ".validate": "newData.hasChildren(['name', 'joined'])",
             "name": { ".validate": "newData.isString() && newData.val().length <= 24" },
             "joined": { ".validate": "newData.isBoolean()" },
+            "color": { ".validate": "newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/)" },
             "$other": { ".validate": false }
           }
         },
@@ -53,6 +54,14 @@
             "$device": {
               ".write": "data.parent().parent().parent().exists() && ($slot === 'p1' || $slot === 'p2') && $device.length <= 64",
               ".validate": "newData.isBoolean()"
+            }
+          }
+        },
+        "push": {
+          "$slot": {
+            "$device": {
+              ".write": "data.parent().parent().parent().exists() && ($slot === 'p1' || $slot === 'p2') && $device.length <= 64",
+              ".validate": "newData.hasChildren(['endpoint', 'p256dh', 'auth']) && newData.child('endpoint').isString() && newData.child('endpoint').val().beginsWith('https://') && newData.child('endpoint').val().length <= 1000"
             }
           }
         },

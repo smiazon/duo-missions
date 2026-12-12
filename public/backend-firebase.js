@@ -47,7 +47,11 @@ if (cfg) {
 
   async function pushEvent(code, slot, ev) {
     await push(ref(db, `crews/${code}/events`), { ...ev, by: slot, at: serverTimestamp() });
+    // wake the partner's phone if the app is closed there (see push-worker/)
+    const P = window.DUO_PUSH;
+    if (P?.url) fetch(`${P.url.replace(/\/$/, '')}/notify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }), keepalive: true }).catch(() => {});
   }
+  const COLOR_RE = /^#[0-9a-f]{6}$/;
 
   const backend = {
     async createCrew(name, device) {
@@ -110,6 +114,11 @@ if (cfg) {
           const old = p.name || (o.slot === 'p1' ? 'Player 1' : 'Player 2');
           ev = { type: 'rename', text: o.slot === slot ? `${old} is now ${name}` : `${me} renamed ${old} to ${name}` };
           break;
+        }
+        case 'recolor': {
+          if (!SLOTS.includes(o.slot) || !COLOR_RE.test(o.color || '')) throw err(400, 'Unknown colour');
+          await update(ref(db, `${base}/players/${o.slot}`), { color: o.color });
+          return null;
         }
         case 'addMission': {
           if (Object.keys(missions).length >= 500) throw err(400, 'Mission log is full — delete a few');
@@ -179,7 +188,7 @@ if (cfg) {
         for (const k of SLOTS) {
           const p = data.players?.[k] || { name: '', joined: false };
           players[k] = {
-            name: p.name, joined: !!p.joined,
+            name: p.name, joined: !!p.joined, color: p.color || null,
             loc: data.locs?.[k] || null,
             online: !!(data.online?.[k] && Object.keys(data.online[k]).length),
           };
@@ -192,8 +201,9 @@ if (cfg) {
       const ready = () => loaded.size === KEYS.length && slot;
       const gone = (msg) => { if (!closed) { api.close(); h.onGone(msg); } };
 
+      // "online" means the app is on screen, so notifications still reach a phone with the app in the background
       const goOnline = () => {
-        if (!slot || closed) return;
+        if (!slot || closed || document.visibilityState !== 'visible') return;
         presenceRef = ref(db, `crews/${code}/online/${slot}/${device}`);
         onDisconnect(presenceRef).remove().then(() => set(presenceRef, true)).catch(() => {});
       };
@@ -228,6 +238,14 @@ if (cfg) {
         h.onState(snapshot(), ev);
       }));
 
+      const onVis = () => {
+        if (closed) return;
+        if (document.visibilityState === 'visible') goOnline();
+        else if (presenceRef) remove(presenceRef).catch(() => {});
+      };
+      document.addEventListener('visibilitychange', onVis);
+      unsubs.push(() => document.removeEventListener('visibilitychange', onVis));
+
       const api = {
         close() {
           if (closed) return;
@@ -240,6 +258,17 @@ if (cfg) {
       };
       return api;
     },
+  };
+
+  backend.savePush = async (code, device, sub) => {
+    const slot = cur?.code === code ? cur.slot : null;
+    if (!slot) throw err(400, 'Not connected');
+    const k = sub.keys || {};
+    await set(ref(db, `crews/${code}/push/${slot}/${device}`), { endpoint: sub.endpoint, p256dh: k.p256dh, auth: k.auth, t: Date.now() });
+  };
+  backend.removePush = async (code, device) => {
+    const slot = cur?.code === code ? cur.slot : null;
+    if (slot) await remove(ref(db, `crews/${code}/push/${slot}/${device}`));
   };
 
   window.DuoBackend = backend;

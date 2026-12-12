@@ -21,24 +21,27 @@
 <body>
   <div id="map"></div>
 
-  <header id="top">
-    <div class="brand">DUO<span>MISSIONS</span></div>
-    <nav class="tabs">
-      <button data-tab="open" class="on">MISSIONS <b id="nOpen">(0)</b></button>
-      <button data-tab="done">DONE <b id="nDone">(0)</b></button>
-    </nav>
-    <button id="crewChip" class="crew-chip" aria-label="Your crew"></button>
-  </header>
-
-  <div id="hint" class="hint">TAP MAP TO DROP PIN</div>
+  <aside id="side" class="side">
+    <h1 id="sideTitle" class="side-title">MISSIONS</h1>
+    <div class="side-body">
+      <nav class="rail">
+        <button data-tab="open" class="on" aria-label="Missions"></button>
+        <button data-tab="done" aria-label="Completed"></button>
+        <button data-tab="crew" aria-label="Crew"></button>
+      </nav>
+      <div id="sideList" class="side-list"></div>
+    </div>
+  </aside>
+  <button id="stats" class="stats" aria-label="Your crew"></button>
   <div id="conn" class="conn hidden">RECONNECTING…</div>
   <div id="toasts"></div>
 
-  <div id="fabs">
-    <button id="findPartner" class="fab" aria-label="Find partner"></button>
-    <button id="locateMe" class="fab" aria-label="My location"></button>
+  <div id="hints" class="hints">
+    <button id="newBtn"><span>Add mission</span><i></i></button>
+    <button id="locateMe"><span>Recenter</span><i></i></button>
+    <button id="findPartner"><span>Find partner</span><i></i></button>
+    <button id="musicFab"><span>Music</span><i></i></button>
   </div>
-  <button id="newBtn" class="cta float"></button>
   <div id="routeHud" class="route-hud hidden"></div>
 
   <section id="sheet" class="sheet" aria-hidden="true">
@@ -51,6 +54,7 @@
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="map-style.js"></script>
+  <script src="audio.js"></script>
   <script src="firebase-config.js"></script>
   <script type="module" src="backend-firebase.js"></script>
   <script src="app.js"></script>

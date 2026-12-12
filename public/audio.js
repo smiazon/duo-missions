@@ -1,0 +1,216 @@
+/* Duo Missions — sound effects, haptics and map music. Everything is synthesized here
+   (no audio files shipped), except an optional song each player picks from their own phone,
+   which is kept on that phone only (IndexedDB) and never uploaded. */
+(() => {
+  'use strict';
+  const LS = 'duo.audio.v1';
+  const prefs = Object.assign({ music: true, sfx: true }, (() => { try { return JSON.parse(localStorage.getItem(LS)); } catch { return null; } })());
+  const save = () => localStorage.setItem(LS, JSON.stringify(prefs));
+
+  let ctx = null, master, musicBus, sfxBus;
+  function ac() {
+    if (ctx) return ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    master = ctx.createGain(); master.gain.value = 1; master.connect(ctx.destination);
+    musicBus = ctx.createGain(); musicBus.gain.value = 0; musicBus.connect(master);
+    sfxBus = ctx.createGain(); sfxBus.gain.value = 0.55; sfxBus.connect(master);
+    return ctx;
+  }
+  const midi = (m) => 440 * 2 ** ((m - 69) / 12);
+
+  // ---------- haptics ----------
+  // Android: Vibration API. iPhone (iOS 18+): toggling a hidden <input switch> gives a system haptic tick.
+  let hapticLabel = null;
+  function iosTick() {
+    if (!hapticLabel) {
+      const i = document.createElement('input');
+      i.type = 'checkbox'; i.setAttribute('switch', ''); i.id = 'duo-haptic'; i.tabIndex = -1;
+      i.style.cssText = 'position:fixed;opacity:0;pointer-events:none;width:0;height:0';
+      hapticLabel = document.createElement('label');
+      hapticLabel.htmlFor = 'duo-haptic'; hapticLabel.style.display = 'none';
+      document.body.append(i, hapticLabel);
+    }
+    hapticLabel.click();
+  }
+  const PATTERNS = { light: 8, select: 12, medium: 22, heavy: [30, 40, 50], success: [14, 50, 24], complete: [30, 60, 30, 60, 90], error: [40, 40, 40], notify: [20, 60, 20] };
+  function haptic(kind = 'light') {
+    const p = PATTERNS[kind] ?? 10;
+    if (navigator.vibrate) { try { navigator.vibrate(p); return; } catch { /* fall through */ } }
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent)) { try { iosTick(); } catch { /* not in a gesture */ } }
+  }
+
+  // ---------- sound effects ----------
+  function tone(f, t, dur, { type = 'sine', gain = 0.2, attack = 0.004, to = null, q = null, cut = null, bus = sfxBus } = {}) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let node = o;
+    if (cut) { const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = cut; if (q) fl.Q.value = q; o.connect(fl); node = fl; }
+    node.connect(g); g.connect(bus);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  const SFX = {
+    tap(t) { tone(1500, t, 0.035, { type: 'sine', gain: 0.07 }); },
+    select(t) { tone(880, t, 0.05, { type: 'triangle', gain: 0.1 }); tone(1320, t + 0.045, 0.07, { type: 'triangle', gain: 0.08 }); },
+    open(t) { tone(420, t, 0.12, { type: 'sine', gain: 0.07, to: 640 }); },
+    close(t) { tone(560, t, 0.1, { type: 'sine', gain: 0.06, to: 360 }); },
+    drop(t) { tone(520, t, 0.16, { type: 'sine', gain: 0.22, to: 110 }); tone(1800, t, 0.03, { type: 'triangle', gain: 0.05 }); },
+    post(t) { [659, 880, 1175].forEach((f, i) => tone(f, t + i * 0.07, 0.16, { type: 'triangle', gain: 0.12 })); },
+    notify(t) { tone(1319, t, 0.35, { type: 'sine', gain: 0.09 }); tone(988, t + 0.11, 0.45, { type: 'sine', gain: 0.08 }); },
+    error(t) { tone(240, t, 0.1, { type: 'square', gain: 0.05, cut: 1200 }); tone(190, t + 0.11, 0.14, { type: 'square', gain: 0.05, cut: 1200 }); },
+    route(t) { [660, 660, 990].forEach((f, i) => tone(f, t + i * 0.12, 0.09, { type: 'square', gain: 0.045, cut: 2400 })); },
+    arrive(t) { tone(784, t, 0.2, { type: 'triangle', gain: 0.12 }); tone(1175, t + 0.16, 0.4, { type: 'triangle', gain: 0.12 }); },
+    complete(t) {
+      // a short original "job done" sting: rising synth line, then a warm chord
+      [392, 523, 659, 784].forEach((f, i) => tone(f, t + i * 0.09, 0.22, { type: 'sawtooth', gain: 0.07, cut: 2600 }));
+      [523, 659, 784, 1047].forEach((f) => tone(f, t + 0.4, 1.3, { type: 'sawtooth', gain: 0.045, attack: 0.02, cut: 1800 }));
+      tone(131, t + 0.4, 1.3, { type: 'sine', gain: 0.2, attack: 0.02 });
+      tone(160, t + 0.38, 0.25, { type: 'sine', gain: 0.35, to: 45 });
+    },
+  };
+  function sfx(name) {
+    if (!prefs.sfx || !ac() || !SFX[name]) return;
+    if (ctx.state === 'suspended') ctx.resume();
+    SFX[name](ctx.currentTime + 0.01);
+  }
+
+  // ---------- music ----------
+  // Built-in: an original slow synthwave loop ("Night Drive"), generated live.
+  const PROG = [ // [pad voicing], bass root — Am · F · C · G
+    [[57, 60, 64], 45], [[57, 60, 65], 41], [[55, 60, 64], 48], [[55, 59, 62], 43],
+  ];
+  const BPM = 88, STEP = 60 / BPM / 2; // eighth notes
+  let seqTimer = null, nextT = 0, step = 0, delay = null;
+  function synthBus() {
+    if (delay) return delay;
+    delay = ctx.createDelay(1); delay.delayTime.value = STEP * 3;
+    const fb = ctx.createGain(); fb.gain.value = 0.35;
+    const wet = ctx.createGain(); wet.gain.value = 0.5;
+    delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(musicBus);
+    return delay;
+  }
+  function scheduleStep(t, s) {
+    const bar = Math.floor(s / 8) % PROG.length, beat = s % 8;
+    const [chord, root] = PROG[bar];
+    if (beat === 0) {
+      for (const m of chord) for (const det of [-6, 6]) {
+        const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+        o.type = 'sawtooth'; o.frequency.value = midi(m); o.detune.value = det;
+        f.type = 'lowpass'; f.frequency.setValueAtTime(500, t); f.frequency.linearRampToValueAtTime(1100, t + STEP * 4); f.frequency.linearRampToValueAtTime(600, t + STEP * 8);
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.022, t + 0.6); g.gain.setValueAtTime(0.022, t + STEP * 7); g.gain.linearRampToValueAtTime(0.0001, t + STEP * 8 + 0.4);
+        o.connect(f); f.connect(g); g.connect(musicBus); o.start(t); o.stop(t + STEP * 8 + 0.5);
+      }
+    }
+    if (beat % 2 === 0) tone(midi(root - 12), t, STEP * 1.8, { type: 'sine', gain: beat === 0 ? 0.16 : 0.1, attack: 0.01, bus: musicBus });
+    if (beat === 0 || beat === 4) tone(140, t, 0.22, { type: 'sine', gain: 0.16, to: 42, bus: musicBus });
+    const arp = [0, 1, 2, 1, 0, 2, 1, 2][beat];
+    tone(midi(chord[arp] + 12), t, STEP * 0.9, { type: 'triangle', gain: 0.03, attack: 0.005, bus: synthBus() });
+    if (beat === 6 && bar % 2 === 1) tone(midi(chord[2] + 24), t, STEP * 2, { type: 'sine', gain: 0.018, bus: synthBus() });
+  }
+  function startBuiltIn() {
+    if (seqTimer) return;
+    nextT = ctx.currentTime + 0.1;
+    seqTimer = setInterval(() => {
+      while (nextT < ctx.currentTime + 0.25) { scheduleStep(nextT, step++); nextT += STEP; }
+    }, 50);
+  }
+  function stopBuiltIn() { clearInterval(seqTimer); seqTimer = null; }
+
+  // Custom song: picked by the player, stored on this device only.
+  const DB = 'duo-audio', STORE = 'files';
+  const idb = () => new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  async function idbDo(mode, fn) {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction(STORE, mode); const req = fn(tx.objectStore(STORE));
+      tx.oncomplete = () => res(req?.result); tx.onerror = () => rej(tx.error);
+    });
+  }
+  let song = null; // { name, url }
+  let audioEl = null, audioSrc = null;
+  async function loadSong() {
+    try {
+      const rec = await idbDo('readonly', (s) => s.get('song'));
+      if (rec?.blob) song = { name: rec.name, url: URL.createObjectURL(rec.blob) };
+    } catch { /* private mode etc. */ }
+  }
+  const songLoaded = loadSong();
+  function ensureAudioEl() {
+    if (!audioEl) {
+      audioEl = new Audio(); audioEl.loop = true; audioEl.preload = 'auto'; audioEl.playsInline = true;
+      audioEl.setAttribute('playsinline', '');
+    }
+    if (ac() && !audioSrc) { audioSrc = ctx.createMediaElementSource(audioEl); audioSrc.connect(musicBus); }
+    if (song && audioEl.src !== song.url) audioEl.src = song.url;
+    return audioEl;
+  }
+
+  let want = false, ducked = false, playing = false;
+  const LEVEL = 0.32, DUCK = 0.08;
+  function applyLevel() {
+    if (!ctx) return;
+    const v = !playing ? 0 : ducked ? DUCK : LEVEL;
+    musicBus.gain.cancelScheduledValues(ctx.currentTime);
+    musicBus.gain.setTargetAtTime(v, ctx.currentTime, 0.35);
+  }
+  async function sync() {
+    await songLoaded;
+    const should = want && prefs.music && document.visibilityState === 'visible' && ctx && ctx.state === 'running';
+    if (should && !playing) {
+      playing = true;
+      if (song) { stopBuiltIn(); ensureAudioEl().play().catch(() => { playing = false; }); }
+      else startBuiltIn();
+      applyLevel();
+    } else if (!should && playing) {
+      playing = false; applyLevel();
+      setTimeout(() => { if (!playing) { stopBuiltIn(); audioEl?.pause(); } }, 900);
+    }
+  }
+
+  // Browsers only allow audio after a tap: unlock on the first one.
+  function unlock() {
+    if (!ac()) return;
+    if (ctx.state !== 'running') ctx.resume().then(sync).catch(() => {});
+    else sync();
+  }
+  ['pointerdown', 'keydown', 'touchend'].forEach((ev) => window.addEventListener(ev, unlock, { capture: true, passive: true }));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ctx?.state === 'suspended') ctx.resume().catch(() => {}); sync(); });
+
+  window.DuoAudio = {
+    sfx, haptic,
+    fx(name, hap) { sfx(name); if (hap !== null) haptic(hap || 'light'); },
+    get sfxOn() { return prefs.sfx; },
+    setSfx(on) { prefs.sfx = !!on; save(); },
+    music: {
+      get on() { return prefs.music; },
+      setOn(on) { prefs.music = !!on; save(); sync(); },
+      play() { want = true; sync(); },       // the map is on screen
+      stop() { want = false; sync(); },
+      duck(d) { ducked = !!d; applyLevel(); }, // a sheet is covering the map
+      get songName() { return song?.name || null; },
+      async setSong(file) {
+        if (!file) return;
+        await idbDo('readwrite', (s) => s.put({ name: file.name.replace(/\.[^.]+$/, ''), blob: file }, 'song'));
+        if (song?.url) URL.revokeObjectURL(song.url);
+        song = { name: file.name.replace(/\.[^.]+$/, ''), url: URL.createObjectURL(file) };
+        const was = playing; playing = false; stopBuiltIn(); audioEl?.pause();
+        if (was || want) sync();
+      },
+      async clearSong() {
+        await idbDo('readwrite', (s) => s.delete('song'));
+        if (song?.url) URL.revokeObjectURL(song.url);
+        song = null; audioEl?.pause(); if (audioEl) audioEl.removeAttribute('src');
+        const was = playing; playing = false; if (was || want) sync();
+      },
+    },
+  };
+})();

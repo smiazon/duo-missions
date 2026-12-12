@@ -31,3 +31,14 @@ Open http://localhost:8787 (this uses the Node server whenever `firebase-config.
 ## Limits right now
 - Location only updates while the app is open (no background tracking).
 - No push notifications when the app is closed. That needs Web Push, which is a good next step.
+
+## Sounds, music & notifications
+
+- **Sounds & haptics** are synthesized in `public/audio.js` (no audio files). Android vibrates; iPhone (iOS 18+) gets light system haptic ticks.
+- **Map music** plays an original built-in synth loop while the map is on screen. Each player can pick their own song in *Crew → Choose a song*; it stays on that phone (IndexedDB) and is never uploaded.
+- **Bond level**: every completed mission adds its hearts to the crew's shared level; taking turns finishing missions adds a bonus heart.
+- **Closed-app notifications** use Web Push through a free Cloudflare Worker in `push-worker/`:
+  1. `cd push-worker && npx wrangler login && npx wrangler deploy`
+  2. `npx wrangler secret put VAPID_PRIVATE_JWK` (paste the value from `push-worker/.dev.vars`, which is gitignored and never committed)
+  3. Put the worker URL in `window.DUO_PUSH.url` in `public/firebase-config.js`.
+  On iPhone, notifications need the app added to the Home Screen (iOS 16.4+).
