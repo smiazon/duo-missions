@@ -1,0 +1,9 @@
+{
+  "name": "duo-missions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live two-player mission map for couples",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
