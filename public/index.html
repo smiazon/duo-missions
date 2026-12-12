@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+  <meta name="theme-color" content="#1b1f36" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Duo Missions" />
+  <title>Duo Missions</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="map"></div>
+
+  <header id="top">
+    <div class="brand">DUO<span>MISSIONS</span></div>
+    <nav class="tabs">
+      <button data-tab="open" class="on">MISSIONS <b id="nOpen">(0)</b></button>
+      <button data-tab="done">DONE <b id="nDone">(0)</b></button>
+    </nav>
+    <button id="crewChip" class="crew-chip" aria-label="Your crew"></button>
+  </header>
+
+  <div id="hint" class="hint">TAP MAP TO DROP PIN</div>
+  <div id="conn" class="conn hidden">RECONNECTING…</div>
+  <div id="toasts"></div>
+
+  <div id="fabs">
+    <button id="findPartner" class="fab" aria-label="Find partner"></button>
+    <button id="locateMe" class="fab" aria-label="My location"></button>
+  </div>
+  <button id="newBtn" class="cta float"></button>
+  <div id="routeHud" class="route-hud hidden"></div>
+
+  <section id="sheet" class="sheet" aria-hidden="true">
+    <div class="grab" id="grab"></div>
+    <div id="sheetBody"></div>
+  </section>
+
+  <div id="onboard" class="onboard hidden"></div>
+  <div id="celebrate" class="celebrate hidden"></div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="/map-style.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
