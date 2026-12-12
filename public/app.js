@@ -93,37 +93,48 @@
   const distTo = (m) => (myPos ? fmtDist(distM(myPos, m)) : '');
 
   // ---------- network ----------
-  async function api(path, body) {
-    const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.status = r.status; throw e; }
-    return j;
-  }
+  // Two interchangeable backends with the same shape:
+  //  - Firebase (backend-firebase.js) when firebase-config.js has a config — the GitHub Pages build
+  //  - the bundled Node server (server.js) otherwise — local dev / self-hosting
+  const serverBackend = {
+    async api(path, body) {
+      const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.status = r.status; throw e; }
+      return j;
+    },
+    createCrew(name, device) { return this.api('api/crew', { name, device }); },
+    joinCrew(code, name, device, slot) { return this.api('api/join', { code, name, device, slot }); },
+    async op(code, device, o) { return (await this.api('api/op', { code, device, op: o })).state; },
+    connect(code, device, h) {
+      const src = new EventSource(`api/stream?code=${encodeURIComponent(code)}&device=${encodeURIComponent(device)}`);
+      src.addEventListener('state', (e) => { const d = JSON.parse(e.data); h.onConn(true); h.onState(d.state, d.event); });
+      src.addEventListener('gone', (e) => { src.close(); h.onGone(JSON.parse(e.data).error || 'Crew not found.'); });
+      src.onerror = () => h.onConn(false);
+      return { close: () => src.close(), alive: () => src.readyState !== 2 };
+    },
+  };
+  let backend = serverBackend;
+
   async function op(o, { quiet = false } = {}) {
     try {
-      const r = await api('/api/op', { code: store.code, device: store.device, op: o });
-      applyState(r.state, null);
+      const st = await backend.op(store.code, store.device, o);
+      if (st) applyState(st, null);
       return true;
     } catch (e) {
-      if (!quiet) toast(e.message, 'err');
+      if (!quiet) toast(esc(e.message), 'err');
       if (e.status === 403 || (e.status === 404 && /Crew/.test(e.message))) leave('This phone was disconnected from the crew.');
       return false;
     }
   }
 
   function connect() {
-    if (es) es.close();
-    es = new EventSource(`/api/stream?code=${encodeURIComponent(store.code)}&device=${encodeURIComponent(store.device)}`);
-    es.addEventListener('state', (e) => {
-      const d = JSON.parse(e.data);
-      setConn(true);
-      applyState(d.state, d.event);
+    es?.close();
+    es = backend.connect(store.code, store.device, {
+      onState: (st, ev) => { setConn(true); applyState(st, ev); },
+      onGone: (msg) => { es = null; leave(msg); },
+      onConn: setConn,
     });
-    es.addEventListener('gone', (e) => {
-      es.close(); es = null;
-      leave(JSON.parse(e.data).error || 'Crew not found.');
-    });
-    es.onerror = () => setConn(false);
   }
   let connTimer;
   function setConn(ok) {
@@ -132,7 +143,7 @@
     else connTimer = setTimeout(() => $('#conn').classList.remove('hidden'), 1500);
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && store.code && (!es || es.readyState === 2)) connect();
+    if (document.visibilityState === 'visible' && store.code && (!es || !es.alive())) connect();
     if (document.visibilityState === 'visible') sendLoc(true);
   });
 
@@ -265,6 +276,8 @@
     sheet.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('sheet-open', 'drafting');
     if (was) renderMissionMarkers();
+    const pd = map?.getPadding();
+    if (pd && (pd.left || pd.bottom || pd.top || pd.right)) map.easeTo({ padding: { left: 0, bottom: 0, top: 0, right: 0 }, duration: 300 });
     document.activeElement?.blur?.();
   }
   // swipe the grab handle down to close
@@ -316,14 +329,13 @@
     draft = null;
     draftMarker?.remove();
     draftMarker = null;
-    map?.easeTo({ padding: { left: 0, bottom: 0, top: 0, right: 0 }, duration: 300 });
   }
 
   function renderForm() {
     const d = draft;
     $('#sheetBody').innerHTML = `
       ${head(d.id ? 'EDIT MISSION' : 'NEW MISSION', 'Drop a pin and name a quest')}
-      <div class="panel">
+      <div class="form-body">
         <label class="lbl">Where</label>
         <div class="field" id="where">
           <span id="whereIc">${icon('search')}</span>
@@ -337,10 +349,10 @@
         <div class="cats">${CATS.map(([k, n]) => `<button class="cat ${d.category === k ? 'on' : ''}" data-cat="${k}">${icon(k)}${n}</button>`).join('')}</div>
         <label class="lbl">How much ${esc(nameOf(me))} will appreciate it</label>
         <div class="hearts-row">
-          ${[1, 2, 3].map((n) => `<button class="heart ${d.hearts === n ? 'on' : ''}" data-h="${n}" aria-label="${n} hearts">${hearts(n)}</button>`).join('')}
-          <button class="note-btn ${d.note ? 'hidden' : ''}" id="noteBtn">${icon('plus')} NOTE</button>
+          ${[[1, 'Nice'], [2, 'Sweet'], [3, 'Legendary']].map(([n, w]) => `<button class="heart ${d.hearts === n ? 'on' : ''}" data-h="${n}" aria-label="${n} hearts, ${w}"><span class="hs">${hearts(n)}</span><small>${w}</small></button>`).join('')}
         </div>
-        <textarea id="noteIn" class="${d.note ? '' : 'hidden'}" maxlength="280" placeholder="Details, brand, size, the exact flowers…" style="margin-top:12px">${esc(d.note)}</textarea>
+        <button class="note-btn ${d.note ? 'hidden' : ''}" id="noteBtn">${icon('plus')} Add a note</button>
+        <textarea id="noteIn" class="${d.note ? '' : 'hidden'}" maxlength="280" placeholder="Details, brand, size, the exact flowers…">${esc(d.note)}</textarea>
       </div>
       <div class="form-foot"><button class="cta" id="postBtn">${icon('share')} ${d.id ? 'SAVE MISSION' : 'SHARE MISSION'}</button></div>`;
     updateWhere();
@@ -462,18 +474,18 @@
         <div class="meta">Posted by ${esc(nameOf(m.createdBy))} ${ago(m.createdAt)}${done ? ` · Completed by ${esc(nameOf(m.doneBy))} ${ago(m.doneAt)}` : ''}</div>
       </div>
       <div class="actions">
-        <button class="btn" id="cNav">${icon('nav')} GO</button>
-        <button class="btn" id="cEdit">${icon('edit')} EDIT</button>
-        <button class="btn danger" id="cDel">${icon('trash')} DELETE</button>
+        <button class="btn" id="cNav">${icon('nav')} Go</button>
+        <button class="btn" id="cEdit">${icon('edit')} Edit</button>
+        <button class="btn danger" id="cDel">${icon('trash')} Delete</button>
       </div>
       ${done
-        ? `<button class="btn ghost" style="width:100%" id="cReopen">${icon('undo')} REOPEN MISSION</button>`
+        ? `<button class="btn ghost" style="width:100%" id="cReopen">${icon('undo')} Reopen mission</button>`
         : `<button class="cta" id="cDone">${icon('check')} MISSION COMPLETE</button>`}`;
     $('#cNav').addEventListener('click', () => startRoute(m));
     $('#cEdit').addEventListener('click', () => { closeSheet(); startDraft({ lat: m.lat, lng: m.lng, address: m.address }, m); });
     $('#cDel').addEventListener('click', async (e) => {
       const b = e.currentTarget;
-      if (!b.dataset.sure) { b.dataset.sure = 1; b.innerHTML = 'SURE?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerHTML = `${icon('trash')} DELETE`; } }, 2500); return; }
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.innerHTML = 'Sure?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerHTML = `${icon('trash')} Delete`; } }, 2500); return; }
       if (await op({ type: 'deleteMission', id: m.id })) { toast('Mission removed'); closeSheet(); }
     });
     $('#cReopen')?.addEventListener('click', () => op({ type: 'reopenMission', id: m.id }));
@@ -549,7 +561,8 @@
     if (!route?.coords?.length || !map) return;
     const b = route.coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(route.coords[0], route.coords[0]));
     const hud = $('#routeHud').offsetHeight || 150;
-    map.fitBounds(b, { padding: { top: 110, bottom: hud + 40, left: 50, right: 80 }, maxZoom: 17, duration: 800 });
+    map.setPadding({ left: 0, bottom: 0, top: 0, right: 0 });
+    map.fitBounds(b, { padding: { top: 150, bottom: hud + 40, left: 50, right: 80 }, maxZoom: 17, duration: 800 });
   }
 
   function endRoute() {
@@ -594,12 +607,12 @@
       </div>
       <div class="rh-row">
         <div class="seg">
-          <button data-mode="walk" class="${route.mode === 'walk' ? 'on' : ''}">WALK</button>
-          <button data-mode="drive" class="${route.mode === 'drive' ? 'on' : ''}">DRIVE</button>
+          <button data-mode="walk" class="${route.mode === 'walk' ? 'on' : ''}">Walk</button>
+          <button data-mode="drive" class="${route.mode === 'drive' ? 'on' : ''}">Drive</button>
         </div>
         ${route.arrived
-          ? `<button class="btn ok" id="rhDone">${icon('check')} COMPLETE</button>`
-          : `<button class="btn ghost" id="rhFit">${icon('nav')} OVERVIEW</button>`}
+          ? `<button class="btn ok" id="rhDone">${icon('check')} Complete</button>`
+          : `<button class="btn ghost" id="rhFit">${icon('nav')} Overview</button>`}
       </div>`;
     $('#rhEnd').addEventListener('click', endRoute);
     $('#rhOpen').addEventListener('click', () => openCard(m.id));
@@ -674,7 +687,7 @@
         <div class="score">${score(slot)}<small>HEARTS</small></div>
       </div>`;
     };
-    const link = `${location.origin}/?join=${S.code}`;
+    const link = `${location.origin}${location.pathname}?join=${S.code}`;
     $('#sheetBody').innerHTML = `
       ${head('YOUR CREW', 'Either of you can rename either player')}
       <div class="panel">${row(me)}${row(p)}</div>
@@ -683,15 +696,15 @@
         <div class="code">${esc(S.code)}</div>
         ${pj ? '' : `<p class="waiting">Waiting for your partner — send them the invite.</p>`}
         <div class="row">
-          <button class="btn" id="shareInv">${icon('share')} SHARE INVITE</button>
-          <button class="btn ghost" id="copyInv">COPY LINK</button>
+          <button class="btn" id="shareInv">${icon('share')} Share invite</button>
+          <button class="btn ghost" id="copyInv">Copy link</button>
         </div>
       </div>
       <div class="panel switch">
         <div><b>Share my live location</b><p>${geoError ? esc(geoError) : `${esc(nameOf(p))} sees you on the map while the app is open.`}</p></div>
         <button class="toggle ${store.shareLoc ? 'on' : ''}" id="locTog" aria-label="Share location"></button>
       </div>
-      <button class="btn ghost danger" style="width:100%" id="leave">LEAVE CREW ON THIS PHONE</button>`;
+      <button class="leave" id="leave">Leave crew on this phone</button>`;
     const body = $('#sheetBody');
     body.querySelectorAll('[data-name]').forEach((inp) => {
       const commit = () => {
@@ -715,7 +728,7 @@
     });
     $('#leave').addEventListener('click', (e) => {
       const b = e.currentTarget;
-      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = `TAP AGAIN — YOU CAN REJOIN WITH ${S.code}`; return; }
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = `Tap again to leave — rejoin anytime with ${S.code}`; return; }
       leave();
     });
   }
@@ -797,7 +810,7 @@
         <div class="who">
           ${['p1', 'p2'].map((s) => `<button data-slot="${s}"><span class="av lg" style="--c:${COLOR[s]}">${esc((pick.players[s][0] || '?').toUpperCase())}</span>${esc(pick.players[s])}</button>`).join('')}
         </div>
-        <button class="btn ghost" style="width:100%;margin-top:14px" id="back">BACK</button></div>`;
+        <button class="btn ghost" style="width:100%;margin-top:14px" id="back">Back</button></div>`;
       ob.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => doJoin(pick.code, '', b.dataset.slot)));
       $('#back').addEventListener('click', () => showOnboard());
       return;
@@ -816,7 +829,7 @@
       <div class="panel">
         <h3>START A NEW CREW</h3>
         <div class="field"><input id="cName" maxlength="24" placeholder="Your name" autocomplete="given-name" /></div>
-        <button class="cta" id="cBtn">CREATE CREW</button>
+        <button class="cta soft" id="cBtn">CREATE CREW</button>
       </div></div>`;
     if (joinCode) $('#jName').focus();
     $('#jBtn').addEventListener('click', () => doJoin($('#jCode').value.trim().toUpperCase(), $('#jName').value.trim()));
@@ -824,7 +837,7 @@
       const name = $('#cName').value.trim();
       if (!name) return $('#cName').focus();
       try {
-        const r = await api('/api/crew', { name, device: store.device });
+        const r = await backend.createCrew(name, store.device);
         store.code = r.code; persist();
         start();
         setTimeout(openCrew, 400);
@@ -835,10 +848,10 @@
   async function doJoin(code, name, slot) {
     if (!/^[A-Z0-9]{6}$/.test(code)) return showOnboard('Crew codes are 6 letters/numbers.');
     try {
-      const r = await api('/api/join', { code, name, device: store.device, slot });
+      const r = await backend.joinCrew(code, name, store.device, slot);
       if (r.needSlot) return showOnboard('', { code, players: r.players });
       store.code = r.code; delete store.pendingCode; persist();
-      history.replaceState(null, '', '/');
+      history.replaceState(null, '', location.pathname);
       start();
     } catch (e) { showOnboard(e.message); }
   }
@@ -887,11 +900,22 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetKind) closeSheet(); });
   setInterval(() => { if (S) { renderPlayers(); if (sheetKind === 'crew' && !$('#sheetBody').contains(document.activeElement)) renderCrew(); } }, 30000);
 
-  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   // ---------- boot ----------
   initMap();
-  const joinParam = new URLSearchParams(location.search).get('join');
-  if (store.code && !(joinParam && joinParam.toUpperCase() !== store.code)) start();
-  else showOnboard();
+  (async () => {
+    if (window.DUO_FIREBASE) {
+      // backend-firebase.js is a module that loads the Firebase SDK; wait for it (or give up after 15 s)
+      const ok = window.DuoBackend || await Promise.race([
+        new Promise((r) => window.addEventListener('duo-backend-ready', () => r(true), { once: true })),
+        new Promise((r) => setTimeout(() => r(false), 15000)),
+      ]);
+      if (!ok) return showOnboard('Couldn’t reach the sync service — check your connection and reload.');
+      backend = window.DuoBackend;
+    }
+    const joinParam = new URLSearchParams(location.search).get('join');
+    if (store.code && !(joinParam && joinParam.toUpperCase() !== store.code)) start();
+    else showOnboard();
+  })();
 })();
