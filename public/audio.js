@@ -159,7 +159,9 @@
       tx.oncomplete = () => res(req?.result); tx.onerror = () => rej(tx.error);
     });
   }
-  let song = null; // { name, url }
+  const DEFAULT_SONG = 'music/map.m4a'; // the crew's map soundtrack (royalty-free)
+  let defaultFailed = false;
+  let song = null; // { name, url } — a player's own pick overrides the default
   let audioEl = null, audioSrc = null;
   async function loadSong() {
     try {
@@ -170,11 +172,13 @@
   const songLoaded = loadSong();
   function ensureAudioEl() {
     if (!audioEl) {
-      audioEl = new Audio(); audioEl.loop = true; audioEl.preload = 'auto'; audioEl.playsInline = true;
+      audioEl = new Audio(); audioEl.loop = true; audioEl.preload = 'none'; audioEl.playsInline = true;
+      audioEl.addEventListener('error', () => { if (!song && !defaultFailed) { defaultFailed = true; playing = false; sync(); } });
       audioEl.setAttribute('playsinline', '');
     }
     if (ac() && !audioSrc) { audioSrc = ctx.createMediaElementSource(audioEl); audioSrc.connect(musicBus); }
-    if (song && audioEl.src !== song.url) audioEl.src = song.url;
+    const want = song ? song.url : new URL(DEFAULT_SONG, location.href).href;
+    if (audioEl.src !== want) audioEl.src = want;
     return audioEl;
   }
 
@@ -191,7 +195,7 @@
     const should = want && prefs.music && document.visibilityState === 'visible' && ctx && ctx.state === 'running';
     if (should && !playing) {
       playing = true;
-      if (song) { stopBuiltIn(); ensureAudioEl().play().catch(() => { playing = false; }); }
+      if (song || !defaultFailed) { stopBuiltIn(); ensureAudioEl().play().catch(() => { playing = false; }); }
       else startBuiltIn();
       applyLevel();
     } else if (!should && playing) {
@@ -232,7 +236,7 @@
       async clearSong() {
         await idbDo('readwrite', (s) => s.delete('song'));
         if (song?.url) URL.revokeObjectURL(song.url);
-        song = null; audioEl?.pause(); if (audioEl) audioEl.removeAttribute('src');
+        song = null; audioEl?.pause();
         const was = playing; playing = false; if (was || want) sync();
       },
     },

@@ -906,8 +906,8 @@
       <div class="panel settings">
         <div class="switch"><div><b>Share my live location</b><p>${geoError ? esc(geoError) : `${esc(nameOf(p))} sees you on the map while the app is open.`}</p></div><button class="toggle ${store.shareLoc ? 'on' : ''}" id="locTog" aria-label="Share location"></button></div>
         <div class="switch"><div><b>Notifications</b><p>${pushText}</p></div>${['on', 'off'].includes(ps) ? `<button class="toggle ${ps === 'on' ? 'on' : ''}" id="pushTog" aria-label="Notifications"></button>` : ''}</div>
-        <div class="switch"><div><b>Map music</b><p>${song ? `Your song: ${esc(song)}` : 'Built-in “Night Drive” synth loop'}</p></div><button class="toggle ${AU.music.on ? 'on' : ''}" id="musTog" aria-label="Map music"></button></div>
-        <div class="song-row"><label class="btn ghost sm" for="songIn">${icon('music')} ${song ? 'Change song' : 'Choose a song from your phone'}</label>${song ? '<button class="btn ghost sm" id="songClr">Use built-in</button>' : ''}<input type="file" id="songIn" accept="audio/*" hidden></div>
+        <div class="switch"><div><b>Map music</b><p>${song ? `Your song: ${esc(song)}` : 'Duo Missions soundtrack'}</p></div><button class="toggle ${AU.music.on ? 'on' : ''}" id="musTog" aria-label="Map music"></button></div>
+        <div class="song-row"><label class="btn ghost sm" for="songIn">${icon('music')} ${song ? 'Change song' : 'Choose a song from your phone'}</label>${song ? '<button class="btn ghost sm" id="songClr">Use soundtrack</button>' : ''}<input type="file" id="songIn" accept="audio/*" hidden></div>
         <div class="switch"><div><b>Sounds &amp; haptics</b><p>Little clicks and buzzes when you tap things.</p></div><button class="toggle ${AU.sfxOn ? 'on' : ''}" id="sfxTog" aria-label="Sounds"></button></div>
       </div>
       <button class="leave" id="leave">Leave crew on this phone</button>`;

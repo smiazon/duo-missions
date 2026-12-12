@@ -35,7 +35,7 @@ Open http://localhost:8787 (this uses the Node server whenever `firebase-config.
 ## Sounds, music & notifications
 
 - **Sounds & haptics** are synthesized in `public/audio.js` (no audio files). Android vibrates; iPhone (iOS 18+) gets light system haptic ticks.
-- **Map music** plays an original built-in synth loop while the map is on screen. Each player can pick their own song in *Crew → Choose a song*; it stays on that phone (IndexedDB) and is never uploaded.
+- **Map music** plays the royalty-free soundtrack in `public/music/map.m4a` while the map is on screen (a synth loop in `audio.js` is the fallback). Each player can pick their own song in *Crew → Choose a song*; it stays on that phone (IndexedDB) and is never uploaded.
 - **Bond level**: every completed mission adds its hearts to the crew's shared level; taking turns finishing missions adds a bonus heart.
 - **Closed-app notifications** use Web Push through a free Cloudflare Worker in `push-worker/`:
   1. `cd push-worker && npx wrangler login && npx wrangler deploy`
