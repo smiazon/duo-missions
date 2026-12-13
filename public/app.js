@@ -27,6 +27,16 @@
     note: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
     musicOff: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="m2 2 20 20"/>',
+    chevL: '<path d="m15 18-6-6 6-6"/>',
+    chevR: '<path d="m9 18 6-6-6-6"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    msg: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+    mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
+    send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+    pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
     book: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
     trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
@@ -57,7 +67,14 @@
     store.device = [...a].map((x) => x.toString(16).padStart(2, '0')).join('');
   }
   if (store.shareLoc === undefined) store.shareLoc = true;
+  // every crew this phone belongs to: [{ code, label }]; store.code is the one on screen
+  if (!Array.isArray(store.crews)) store.crews = store.code ? [{ code: store.code, label: '' }] : [];
   persist();
+  const rememberCrew = (code, label) => {
+    const c = store.crews.find((x) => x.code === code);
+    if (c) { if (label) c.label = label; } else store.crews.push({ code, label: label || '' });
+    persist();
+  };
 
   let S = null;          // shared crew state from the server
   let me = null;         // 'p1' | 'p2'
@@ -101,6 +118,16 @@
   }
   const fmtDist = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`);
   const distTo = (m) => (myPos ? fmtDist(distM(myPos, m)) : '');
+  // timed missions
+  const isLocked = (m) => !!m.unlockAt && m.status !== 'done' && Date.now() < m.unlockAt;
+  const fmtWhen = (t) => new Date(t).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  function countdown(t) {
+    const m = Math.max(1, Math.ceil((t - Date.now()) / 60000));
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h ${m % 60}m`;
+    return `${Math.floor(h / 24)}d ${h % 24}h`;
+  }
 
   // ---------- network ----------
   // Two interchangeable backends with the same shape:
@@ -161,6 +188,8 @@
     if (!state || (S && state.version < S.version)) return;
     S = state;
     me = state.you;
+    const label = `${nameOf(me)} & ${S.players[partner()].joined ? nameOf(partner()) : '…'}`;
+    if (store.crews.find((x) => x.code === store.code)?.label !== label) rememberCrew(store.code, label);
     render();
     if (!applyState.pushed && S?.you) { applyState.pushed = true; setTimeout(refreshPush, 1500); }
     if (event && !seenEvents.has(event.id)) {
@@ -170,6 +199,13 @@
   }
 
   function onPartnerEvent(ev) {
+    if (ev.type === 'chat') {
+      if (sheetKind === 'chat' && document.visibilityState === 'visible') { fx('tap', ev.kind === 'ping' ? 'notify' : null); return; }
+      fx('notify', 'notify');
+      const el = toast(`${avatar(ev.by)}<span>${ev.kind === 'ping' ? icon('heartFill') : ''}${esc(ev.text)}</span>`, ev.kind === 'ping' ? 'ping' : '');
+      el?.addEventListener('click', openChat);
+      return;
+    }
     if (ev.type === 'complete') celebrate(ev.title, ev.by, ev.hearts);
     else fx('notify', 'notify');
     if (ev.type === 'complete') return;
@@ -188,18 +224,65 @@
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
     map.once('load', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
     map.on('click', onMapClick);
+    initHoldToDrop();
     map.on('moveend', () => { store.view = { c: map.getCenter().toArray(), z: map.getZoom() }; persist(); });
     render();
   }
 
+  // Touch: a tap only closes things (so panning never drops pins by accident); hold ~half a second to drop.
+  // Mouse: a click drops, like before.
+  let lastTouch = 0;
+  function closeOverlays() {
+    if (focusId) { closeQuest(); fx('close', null); return true; }
+    if (sideOpen && window.innerWidth < 900) { setSide(false); return true; }
+    if (sheetKind && sheetKind !== 'form') { closeSheet(); return true; }
+    return false;
+  }
+  function dropAt(lngLat, haptic = 'medium') {
+    if (!S) return;
+    if (focusId) closeQuest();
+    if (sideOpen && window.innerWidth < 900) setSide(false);
+    if (sheetKind && sheetKind !== 'form') closeSheet();
+    fx('drop', haptic);
+    startDraft({ lat: lngLat.lat, lng: lngLat.lng });
+  }
   function onMapClick(e) {
     if (!S) return;
     if (e.originalEvent?.target?.closest?.('.mk')) return;
-    if (focusId) { closeQuest(); fx('close', null); return; }
-    if (sideOpen && window.innerWidth < 900) { setSide(false); return; }
-    if (sheetKind && sheetKind !== 'form') { closeSheet(); return; }
-    fx('drop', 'medium');
-    startDraft({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+    if (Date.now() - lastTouch < 900) {
+      if (!closeOverlays() && !sheetKind && !store.holdHint) { store.holdHint = 1; persist(); toast('Hold the map to drop a pin'); }
+      return;
+    }
+    if (closeOverlays()) return;
+    dropAt(e.lngLat);
+  }
+  function initHoldToDrop() {
+    const el = map.getCanvasContainer();
+    let timer = null, start = null, ring = null;
+    const cancel = () => { clearTimeout(timer); timer = null; ring?.remove(); ring = null; };
+    el.addEventListener('touchstart', (e) => {
+      lastTouch = Date.now();
+      cancel();
+      if (e.touches.length !== 1 || !S) return;
+      const t = e.touches[0];
+      start = { x: t.clientX, y: t.clientY };
+      ring = document.createElement('div');
+      ring.className = 'hold-ring';
+      ring.style.left = `${start.x}px`; ring.style.top = `${start.y}px`;
+      document.body.appendChild(ring);
+      timer = setTimeout(() => {
+        cancel();
+        const r = map.getCanvas().getBoundingClientRect();
+        dropAt(map.unproject([start.x - r.left, start.y - r.top]), 'heavy');
+      }, 480);
+    }, { passive: true });
+    el.addEventListener('touchmove', (e) => {
+      lastTouch = Date.now();
+      const t = e.touches[0];
+      if (timer && (e.touches.length > 1 || Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10)) cancel();
+    }, { passive: true });
+    ['touchend', 'touchcancel'].forEach((ev) => el.addEventListener(ev, () => { lastTouch = Date.now(); cancel(); }, { passive: true }));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   function missionEl(m, extra = '') {
@@ -208,8 +291,10 @@
     el.innerHTML = pinHtml(m, extra);
     return el;
   }
-  const pinHtml = (m, extra = '') =>
-    `<div class="mission-pin ${extra}"><div class="drop"></div><div class="glyph">${icon(m.category)}</div><div class="badge">${icon('heartFill')}</div></div>`;
+  const pinHtml = (m, extra = '') => {
+    const lk = m.id && isLocked(m);
+    return `<div class="mission-pin ${extra} ${lk ? 'locked' : ''}"><div class="drop"></div><div class="glyph">${icon(lk ? 'lock' : m.category)}</div><div class="badge">${icon(lk ? 'clock' : 'heartFill')}</div></div>`;
+  };
 
   // ---------- quest popup (tap a pin) ----------
   // The pin gets two curved brackets, your distance underneath, and a see-through window beside it.
@@ -231,7 +316,8 @@
     const el = document.createElement('div');
     el.className = 'mk quest';
     const showDist = store.shareLoc && myPos;
-    const [tag, tagCls] = questTag(m);
+    const lk = isLocked(m);
+    const [tag, tagCls] = lk ? [`LOCKED · ${countdown(m.unlockAt)}`, 'locked'] : questTag(m);
     el.innerHTML = `
       <div class="q-pin">${ARCS}${pinHtml(m, m.status === 'done' ? 'done' : '')}
         ${showDist ? `<div class="q-dist">${fmtDist(distM(myPos, m))}</div>` : ''}
@@ -241,12 +327,13 @@
           <span class="q-tag ${tagCls}">${tag}</span>
           <div class="q-head"><span class="q-av" style="--c:${colorOf(m.createdBy)}">${esc(initial(m.createdBy))}</span><h3>${esc(m.title)}</h3></div>
           <div class="q-love"><span class="q-plus">+${hearts(m.hearts)}</span>${esc(nameOf(m.createdBy))} will appreciate this</div>
-          ${m.note ? `<div class="q-note">${esc(m.note)}</div>` : ''}
+          ${lk ? `<div class="q-note q-lock">${icon('lock')}<span>Unlocks ${esc(fmtWhen(m.unlockAt))}</span></div>`
+            : m.note ? `<div class="q-note">${esc(m.note)}</div>` : ''}
           <div class="q-addr">${icon('pin')}<span>${esc(m.address || 'Dropped pin')}</span></div>
         </div>
         <div class="q-acts">
-          <button data-q="go">${icon('nav')} Go</button>
-          ${m.status === 'done' ? `<button data-q="reopen">${icon('undo')} Reopen</button>` : `<button data-q="done">${icon('check')} Done</button>`}
+          ${lk ? '' : `<button data-q="go">${icon('nav')} Go</button>`}
+          ${m.status === 'done' ? `<button data-q="reopen">${icon('undo')} Reopen</button>` : lk ? '' : `<button data-q="done">${icon('check')} Done</button>`}
           <button data-q="more" aria-label="More">•••</button>
         </div>
       </div>`;
@@ -291,7 +378,7 @@
     for (const [id, mk] of missionMarkers) if (!want.has(id)) { mk.remove(); missionMarkers.delete(id); }
     for (const m of want.values()) {
       const focused = focusId === m.id;
-      const sig = `${m.category}|${m.hearts}|${m.status}|${m.lat}|${m.lng}|${openId === m.id}|${focused ? [m.title, m.note, m.address, nameOf(m.createdBy), colorOf(m.createdBy), store.shareLoc && myPos ? fmtDist(distM(myPos, m)) : ''].join('|') : ''}`;
+      const sig = `${m.category}|${m.hearts}|${m.status}|${m.lat}|${m.lng}|${openId === m.id}|${isLocked(m)}|${focused && isLocked(m) ? countdown(m.unlockAt) : ''}|${focused ? [m.title, m.note, m.address, nameOf(m.createdBy), colorOf(m.createdBy), store.shareLoc && myPos ? fmtDist(distM(myPos, m)) : ''].join('|') : ''}`;
       const cur = missionMarkers.get(m.id);
       if (cur && cur._sig === sig) continue;
       cur?.remove();
@@ -375,8 +462,10 @@
     const open = S.missions.filter((m) => m.status === 'open').length;
     document.querySelectorAll('.rail button').forEach((b) => {
       const t = b.dataset.tab;
-      b.classList.toggle('on', t === 'crew' ? sheetKind === 'crew' : t === filter && (sideOpen || sheetKind !== 'crew'));
-      b.innerHTML = icon({ open: 'book', done: 'trophy', crew: 'users' }[t]) + (t === 'open' && open ? `<span class="badge-n">${open}</span>` : '');
+      b.classList.toggle('on', t === 'crew' || t === 'chat' ? sheetKind === t : t === filter && sideOpen && !['crew', 'chat'].includes(sheetKind));
+      b.classList.toggle('hidden', t === 'chat' && !hasChat());
+      const n = t === 'open' ? open : t === 'chat' ? unread() : 0;
+      b.innerHTML = icon({ open: 'book', done: 'trophy', crew: 'users', chat: 'msg' }[t]) + (n ? `<span class="badge-n">${n > 9 ? '9+' : n}</span>` : '');
     });
     $('#side').classList.toggle('open', sideOpen);
     document.body.classList.toggle('side-open', sideOpen);
@@ -401,9 +490,9 @@
     const el = $('#sideList');
     el.innerHTML = items.map((m) => `
       <button class="s-item ${done ? 'done' : ''} ${focusId === m.id ? 'on' : ''}" data-id="${m.id}">
-        <span class="s-ic">${icon(done ? 'check' : m.category)}</span>
+        <span class="s-ic ${isLocked(m) ? 'lk' : ''}">${icon(done ? 'check' : isLocked(m) ? 'lock' : m.category)}</span>
         <span class="s-t">${esc(m.title)}</span>
-        ${!done && myPos && store.shareLoc ? `<span class="s-d">${distTo(m)}</span>` : ''}
+        ${isLocked(m) ? `<span class="s-d">${countdown(m.unlockAt)}</span>` : !done && myPos && store.shareLoc ? `<span class="s-d">${distTo(m)}</span>` : ''}
       </button>`).join('') || `<p class="s-empty">${done ? 'Finished missions land here.' : 'Nothing open. Tap the map to drop a pin.'}</p>`;
     el.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => {
       fx('tap', 'select');
@@ -449,7 +538,9 @@
     openId = null;
     sheet.classList.remove('open');
     sheet.setAttribute('aria-hidden', 'true');
-    document.body.classList.remove('sheet-open', 'drafting');
+    document.body.classList.remove('sheet-open', 'drafting', 'chatting');
+    if (rec) recCancel();
+    voiceAudio?.pause();
     AU.music.duck(false);
     if (S) renderTop();
     if (was) renderMissionMarkers();
@@ -478,8 +569,8 @@
     closeQuest();
     if (!draft) {
       draft = existing
-        ? { id: existing.id, title: existing.title, category: existing.category, hearts: existing.hearts, note: existing.note, address: existing.address, lat: existing.lat, lng: existing.lng }
-        : { title: '', category: 'errands', hearts: 1, note: '', address: '', lat: null, lng: null };
+        ? { id: existing.id, title: existing.title, category: existing.category, hearts: existing.hearts, note: existing.note, address: existing.address, lat: existing.lat, lng: existing.lng, unlockAt: existing.unlockAt || null }
+        : { title: '', category: 'errands', hearts: 1, note: '', address: '', lat: null, lng: null, unlockAt: null };
       openId = null;
       renderForm();
       showSheet('form');
@@ -503,6 +594,7 @@
     }
   }
 
+  const toLocalInput = (t) => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
   function clearDraft() {
     draft = null;
     draftMarker?.remove();
@@ -529,6 +621,10 @@
         <div class="hearts-row">
           ${[[1, 'Nice'], [2, 'Sweet'], [3, 'Legendary']].map(([n, w]) => `<button class="heart ${d.hearts === n ? 'on' : ''}" data-h="${n}" aria-label="${n} hearts, ${w}"><span class="hs">${hearts(n)}</span><small>${w}</small></button>`).join('')}
         </div>
+        <label class="lbl">Starts</label>
+        <div class="seg when"><button data-when="now" class="${d.unlockAt ? '' : 'on'}">Now</button><button data-when="later" class="${d.unlockAt ? 'on' : ''}">${icon('lock')} At a set time</button></div>
+        <div class="field dt ${d.unlockAt ? '' : 'hidden'}" id="whenWrap">${icon('clock')}<input type="datetime-local" id="whenIn" value="${d.unlockAt ? toLocalInput(d.unlockAt) : ''}" /></div>
+        <p class="hint-sm ${d.unlockAt ? '' : 'hidden'}" id="whenHint">Locked until then — you’ll both see a countdown.</p>
         <button class="note-btn ${d.note ? 'hidden' : ''}" id="noteBtn">${icon('plus')} Add a note</button>
         <textarea id="noteIn" class="${d.note ? '' : 'hidden'}" maxlength="280" placeholder="Details, brand, size, the exact flowers…">${esc(d.note)}</textarea>
       </div>
@@ -549,6 +645,19 @@
       draft.hearts = Number(b.dataset.h);
       body.querySelectorAll('[data-h]').forEach((x) => x.classList.toggle('on', x === b));
     }));
+    body.querySelectorAll('[data-when]').forEach((b) => b.addEventListener('click', () => {
+      fx('select', 'select');
+      const later = b.dataset.when === 'later';
+      body.querySelectorAll('[data-when]').forEach((x) => x.classList.toggle('on', x === b));
+      $('#whenWrap').classList.toggle('hidden', !later);
+      $('#whenHint').classList.toggle('hidden', !later);
+      if (later) {
+        if (!draft.unlockAt) { const t = new Date(Date.now() + 3 * 3600e3); t.setMinutes(0, 0, 0); draft.unlockAt = t.getTime(); }
+        $('#whenIn').value = toLocalInput(draft.unlockAt);
+      } else draft.unlockAt = null;
+    }));
+    $('#whenIn').min = toLocalInput(Date.now());
+    $('#whenIn').addEventListener('change', (e) => { const t = new Date(e.target.value).getTime(); draft.unlockAt = Number.isFinite(t) ? t : null; });
     const wi = $('#whereIn');
     let t;
     wi.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => search(wi.value), 300); });
@@ -617,12 +726,13 @@
   async function submitDraft() {
     const d = draft;
     if (!d.title.trim() || d.lat == null) return;
-    const mission = { title: d.title, category: d.category, hearts: d.hearts, note: d.note, address: d.address, lat: d.lat, lng: d.lng };
+    if (d.unlockAt && d.unlockAt < Date.now() + 60000 && !d.id) { toast('Pick a start time in the future', 'err'); fx('error', 'error'); return; }
+    const mission = { title: d.title, category: d.category, hearts: d.hearts, note: d.note, address: d.address, lat: d.lat, lng: d.lng, unlockAt: d.unlockAt || null };
     $('#postBtn').disabled = true;
     const ok = await op(d.id ? { type: 'updateMission', id: d.id, mission } : { type: 'addMission', mission });
     if (!ok) { updatePost(); return; }
     fx('post', 'success');
-    toast(d.id ? 'Mission updated' : `Mission sent to ${esc(nameOf(partner()))}`);
+    toast(d.id ? 'Mission updated' : d.unlockAt ? `Timed mission set — unlocks ${esc(fmtWhen(d.unlockAt))}` : `Mission sent to ${esc(nameOf(partner()))}`);
     closeSheet();
   }
 
@@ -663,6 +773,7 @@
       </div>
       ${done
         ? `<button class="btn ghost" style="width:100%" id="cReopen">${icon('undo')} Reopen mission</button>`
+        : isLocked(m) ? `<button class="cta" disabled>${icon('lock')} UNLOCKS ${esc(fmtWhen(m.unlockAt).toUpperCase())}</button>`
         : `<button class="cta" id="cDone">${icon('check')} MISSION COMPLETE</button>`}`;
     $('#cNav').addEventListener('click', () => startRoute(m));
     $('#cEdit').addEventListener('click', () => { fx('tap', 'light'); closeSheet(); startDraft({ lat: m.lat, lng: m.lng, address: m.address }, m); });
@@ -815,6 +926,249 @@
 
   // ---------- mission list ----------
   // ---------- crew ----------
+  // ---------- chat ----------
+  // Texts, photos, GIFs, voice memos, short videos and one-tap "pings". Firebase only (hidden on the local server).
+  const PINGS = ['Thinking of you', 'Miss you', 'On my way', 'Call me?', 'Hungry?', 'Good night'];
+  let chatMsgs = [], chatUnsub = null;
+  const hasChat = () => !!backend.chat;
+  const readAt = () => (store.read || {})[store.code] || 0;
+  const unread = () => (S ? chatMsgs.filter((m) => m.by !== me && m.at > readAt()).length : 0);
+  function markRead() {
+    store.read = store.read || {};
+    store.read[store.code] = Math.max(Date.now(), ...chatMsgs.map((m) => m.at || 0));
+    persist();
+  }
+  function chatOn() {
+    chatOff();
+    if (!hasChat() || !store.code) return;
+    const code = store.code;
+    chatUnsub = backend.chat.listen(code, (m) => {
+      if (code !== store.code) return;
+      chatMsgs.push(m);
+      if (sheetKind === 'chat') { appendMsg(m, true); markRead(); }
+      if (S) renderTop();
+    });
+  }
+  function chatOff() { chatUnsub?.(); chatUnsub = null; chatMsgs = []; recCancel(); }
+
+  function openChat() {
+    closeQuest();
+    if (sheetKind === 'form') clearDraft();
+    openId = null;
+    showSheet('chat');
+    renderChat();
+    markRead();
+    renderTop();
+  }
+  const hhmm = (t) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const dayOf = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
+  const fmtSec = (x) => `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, '0')}`;
+  function renderChat() {
+    const p = partner();
+    $('#sheetBody').innerHTML = `
+      ${head(esc(nameOf(p).toUpperCase()), S.players[p].online ? 'Online' : 'Offline')}
+      <div class="chat-log" id="chatLog">${chatMsgs.length ? '' : `<p class="chat-empty">Say hi — or send a ping.</p>`}</div>
+      <div class="pings">${PINGS.map((t) => `<button data-ping="${t}">${icon('heartFill')}${t}</button>`).join('')}</div>
+      <div class="composer" id="composer">
+        <label class="c-btn" for="chatFile" aria-label="Photo, GIF or video">${icon('image')}</label>
+        <input type="file" id="chatFile" accept="image/*,video/*" hidden />
+        <div class="c-field"><input id="chatIn" maxlength="1000" placeholder="Message" enterkeyhint="send" autocomplete="off" /></div>
+        <button class="c-btn" id="chatMic" aria-label="Voice memo">${icon('mic')}</button>
+        <button class="c-btn send hidden" id="chatSend" aria-label="Send">${icon('send')}</button>
+      </div>`;
+    document.body.classList.add('chatting');
+    lastDay = null;
+    chatMsgs.forEach((m) => appendMsg(m, false));
+    const log = $('#chatLog');
+    log.scrollTop = log.scrollHeight;
+    const inp = $('#chatIn');
+    const sync = () => { const t = !!inp.value.trim(); $('#chatSend').classList.toggle('hidden', !t); $('#chatMic').classList.toggle('hidden', t); };
+    inp.addEventListener('input', sync);
+    const sendText = () => { const t = inp.value.trim(); if (!t) return; inp.value = ''; sync(); sendMsg({ type: 'text', text: t }); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendText(); } });
+    $('#chatSend').addEventListener('click', sendText);
+    $('#chatMic').addEventListener('click', recStart);
+    $('#chatFile').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0]; e.target.value = '';
+      if (!f) return;
+      try {
+        if (f.type.startsWith('video/')) await sendVideo(f);
+        else if (f.type.startsWith('image/')) { const r = await prepImage(f); await sendMsg({ type: r.type, w: r.w, h: r.h }, r.data); }
+      } catch (er) { toast(esc(er.message), 'err'); fx('error', 'error'); setSending(''); }
+    });
+    $('#sheetBody').querySelectorAll('[data-ping]').forEach((b) => b.addEventListener('click', () => sendMsg({ type: 'ping', text: b.dataset.ping })));
+  }
+
+  let lastDay = null;
+  function appendMsg(m, live) {
+    const log = $('#chatLog');
+    if (!log) return;
+    $('.chat-empty', log)?.remove();
+    const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+    const day = dayOf(m.at || Date.now());
+    if (day !== lastDay) { lastDay = day; log.insertAdjacentHTML('beforeend', `<div class="day">${esc(day)}</div>`); }
+    const mine = m.by === me;
+    const ratio = m.w && m.h ? `style="aspect-ratio:${m.w}/${m.h}"` : '';
+    const body = {
+      text: () => `<div class="b">${esc(m.text)}</div>`,
+      ping: () => `<div class="b ping">${icon('heartFill')}<span>${esc(m.text)}</span></div>`,
+      image: () => `<div class="b media" ${ratio}><img data-media="${m.mediaId}" alt="Photo" /></div>`,
+      gif: () => `<div class="b media" ${ratio}><img data-media="${m.mediaId}" alt="GIF" /></div>`,
+      video: () => `<div class="b media vid"><video data-media="${m.mediaId}" playsinline controls preload="metadata"></video></div>`,
+      audio: () => `<div class="b voice" data-voice="${m.mediaId}"><button class="vplay" aria-label="Play">${icon('play')}</button><i class="vbar"><b></b></i><span>${fmtSec(m.dur || 0)}</span></div>`,
+    }[m.type]?.() || '';
+    log.insertAdjacentHTML('beforeend', `<div class="msg ${mine ? 'me' : ''} t-${m.type}">${body}<time>${m.at ? hhmm(m.at) : ''}</time></div>`);
+    const el = log.lastElementChild;
+    el.querySelectorAll('[data-media]').forEach(async (x) => {
+      const d = await backend.chat.media(store.code, x.dataset.media);
+      if (d) { x.src = d; x.addEventListener('load', () => { if (nearBottom || !live) log.scrollTop = log.scrollHeight; }, { once: true }); }
+    });
+    const v = $('[data-voice]', el);
+    if (v) v.querySelector('.vplay').addEventListener('click', () => playVoice(v));
+    if (live && m.type === 'ping' && !mine) el.classList.add('pop');
+    if (nearBottom || mine || !live) log.scrollTop = log.scrollHeight;
+  }
+
+  let voiceAudio = null, voiceEl = null;
+  async function playVoice(el) {
+    if (voiceEl === el && voiceAudio) { voiceAudio.paused ? voiceAudio.play() : voiceAudio.pause(); return; }
+    voiceAudio?.pause();
+    voiceEl?.querySelector('.vplay') && (voiceEl.querySelector('.vplay').innerHTML = icon('play'));
+    const d = await backend.chat.media(store.code, el.dataset.voice);
+    if (!d) return;
+    voiceEl = el; voiceAudio = new Audio(d);
+    const btn = el.querySelector('.vplay'), bar = el.querySelector('.vbar b');
+    voiceAudio.addEventListener('play', () => { btn.innerHTML = icon('pause'); AU.music.duck(true); });
+    voiceAudio.addEventListener('pause', () => { btn.innerHTML = icon('play'); });
+    voiceAudio.addEventListener('ended', () => { btn.innerHTML = icon('play'); bar.style.width = '0'; });
+    voiceAudio.addEventListener('timeupdate', () => { if (voiceAudio.duration) bar.style.width = `${(voiceAudio.currentTime / voiceAudio.duration) * 100}%`; });
+    voiceAudio.play().catch(() => {});
+  }
+
+  function setSending(text) {
+    const c = $('#composer');
+    if (!c) return;
+    c.classList.toggle('busy', !!text);
+    let n = $('.sending', c);
+    if (!text) { n?.remove(); return; }
+    if (!n) { n = document.createElement('div'); n.className = 'sending'; c.appendChild(n); }
+    n.textContent = text;
+  }
+  async function sendMsg(msg, data) {
+    if (!hasChat()) return;
+    if (data) setSending('Sending…');
+    try {
+      await backend.chat.send(store.code, msg, data);
+      fx(msg.type === 'ping' ? 'notify' : 'tap', msg.type === 'ping' ? 'success' : 'light');
+    } catch (e) { toast(esc(e.message || 'Couldn’t send'), 'err'); fx('error', 'error'); }
+    setSending('');
+  }
+
+  const fileToDataURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Couldn’t read that file')); r.readAsDataURL(f); });
+  async function prepImage(f) {
+    if (f.type === 'image/gif') {
+      if (f.size > 3e6) throw new Error('That GIF is too big (3 MB max)');
+      const d = await fileToDataURL(f);
+      const img = new Image(); img.src = d; await img.decode().catch(() => {});
+      return { type: 'gif', data: d, w: img.naturalWidth, h: img.naturalHeight };
+    }
+    const bmp = await createImageBitmap(f).catch(() => { throw new Error('That photo format isn’t supported'); });
+    const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return { type: 'image', data: c.toDataURL('image/jpeg', 0.82), w: c.width, h: c.height };
+  }
+
+  // Videos: up to 20 s. Small files go as-is; bigger ones are re-recorded at 480p on the phone first.
+  async function sendVideo(f) {
+    const url = URL.createObjectURL(f);
+    const v = document.createElement('video');
+    v.src = url; v.playsInline = true; v.preload = 'auto';
+    await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error('That video format isn’t supported')); });
+    const dur = v.duration;
+    if (!(dur > 0) || dur > 20.5) { URL.revokeObjectURL(url); throw new Error('Keep videos under 20 seconds'); }
+    let data;
+    if (f.size <= 4.5e6) data = (await fileToDataURL(f)).replace(/^data:video\/quicktime/, 'data:video/mp4');
+    else {
+      const blob = await shrinkVideo(v, dur);
+      if (blob.size > 7e6) throw new Error('That video is too big to send');
+      data = await fileToDataURL(blob);
+    }
+    URL.revokeObjectURL(url);
+    await sendMsg({ type: 'video', w: v.videoWidth, h: v.videoHeight, dur }, data);
+  }
+  let shrinkCtx = null;
+  async function shrinkVideo(v, dur) {
+    const k = Math.min(1, 480 / Math.min(v.videoWidth, v.videoHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round((v.videoWidth * k) / 2) * 2; c.height = Math.round((v.videoHeight * k) / 2) * 2;
+    const g = c.getContext('2d');
+    const stream = c.captureStream(30);
+    try {
+      shrinkCtx = shrinkCtx || new (window.AudioContext || window.webkitAudioContext)();
+      await shrinkCtx.resume();
+      const src = shrinkCtx.createMediaElementSource(v), dst = shrinkCtx.createMediaStreamDestination();
+      src.connect(dst);
+      dst.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+    } catch { v.muted = true; }
+    const type = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => window.MediaRecorder?.isTypeSupported?.(t));
+    if (!type) throw new Error('This phone can’t shrink videos — try a shorter one');
+    const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 900_000, audioBitsPerSecond: 64_000 });
+    const chunks = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const done = new Promise((res) => { rec.onstop = res; });
+    let raf;
+    const draw = () => { g.drawImage(v, 0, 0, c.width, c.height); setSending(`Preparing video… ${Math.ceil(Math.max(0, dur - v.currentTime))}s`); raf = requestAnimationFrame(draw); };
+    v.currentTime = 0;
+    await v.play();
+    rec.start(500); draw();
+    await new Promise((res) => { v.onended = res; });
+    cancelAnimationFrame(raf); rec.stop(); await done;
+    return new Blob(chunks, { type: type.split(';')[0] });
+  }
+
+  // Voice memos: tap the mic to record (60 s max), then send or cancel.
+  let rec = null;
+  function recCancel() { if (rec) { rec.cancelled = true; try { rec.mr.stop(); } catch {} } }
+  async function recStart() {
+    if (rec) return;
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { toast('Microphone access was blocked', 'err'); return; }
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+    const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 48_000 } : undefined);
+    const chunks = [];
+    rec = { mr, t0: Date.now(), cancelled: false };
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    mr.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      clearInterval(rec.timer);
+      const r = rec; rec = null;
+      if (sheetKind === 'chat') renderComposerIdle();
+      AU.music.duck(sheetKind != null);
+      if (r.cancelled) return;
+      const dur = (Date.now() - r.t0) / 1000;
+      if (dur < 0.6) return;
+      const blob = new Blob(chunks, { type: mr.mimeType || type || 'audio/webm' });
+      await sendMsg({ type: 'audio', dur }, await fileToDataURL(blob));
+    };
+    mr.start(250);
+    fx('tap', 'medium');
+    AU.music.duck(true);
+    const c = $('#composer');
+    c.classList.add('recording');
+    c.insertAdjacentHTML('beforeend', `<div class="rec"><button class="c-btn" id="recX" aria-label="Cancel">${icon('x')}</button><span class="rec-dot"></span><span id="recT">0:00</span><span class="rec-max">/ 1:00</span><button class="c-btn send" id="recSend" aria-label="Send">${icon('send')}</button></div>`);
+    $('#recX').addEventListener('click', () => { fx('close', 'light'); recCancel(); });
+    $('#recSend').addEventListener('click', () => { try { mr.stop(); } catch {} });
+    rec.timer = setInterval(() => {
+      const t = (Date.now() - rec.t0) / 1000;
+      if ($('#recT')) $('#recT').textContent = fmtSec(t);
+      if (t >= 60) { try { mr.stop(); } catch {} }
+    }, 250);
+  }
+  function renderComposerIdle() { const c = $('#composer'); if (!c) return; c.classList.remove('recording'); $('.rec', c)?.remove(); }
+
   // ---------- notifications when the app is closed (Web Push) ----------
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -893,6 +1247,10 @@
     const song = AU.music.songName;
     $('#sheetBody').innerHTML = `
       ${head('YOUR CREW', '')}
+      <div class="crew-tabs">
+        ${store.crews.map((c) => `<button class="${c.code === store.code ? 'on' : ''}" data-crew="${c.code}">${esc(c.label || c.code)}</button>`).join('')}
+        <button class="add" id="addCrew" aria-label="Join or create another crew">${icon('plus')}</button>
+      </div>
       <div class="panel">${row(me)}${row(p)}</div>
       <div class="panel bond">
         <div class="bond-top"><span class="bond-lv">LV ${b.level}</span><b>${esc(b.title)}</b><span class="bond-xp">${icon('heartFill')} ${b.xp}</span></div>
@@ -921,6 +1279,13 @@
       inp.addEventListener('change', commit);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
     });
+    body.querySelectorAll('[data-crew]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.crew === store.code) return;
+      fx('select', 'select');
+      switchCrew(b.dataset.crew);
+      toast(`Switched to ${esc(store.crews.find((c) => c.code === b.dataset.crew)?.label || 'crew')}`);
+    }));
+    $('#addCrew').addEventListener('click', () => { fx('open', 'light'); closeSheet(); showOnboard(); });
     body.querySelectorAll('[data-sw]').forEach((btn) => btn.addEventListener('click', () => {
       if (colorOf(btn.dataset.sw) === btn.dataset.c) return;
       fx('select', 'select');
@@ -1008,6 +1373,7 @@
     $('#toasts').prepend(el);
     while ($('#toasts').children.length > 3) $('#toasts').lastChild.remove();
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 350); }, 3800);
+    return el;
   }
 
   // A calm "mission complete" strip: fades in, the Bond bar fills a little, fades out.
@@ -1030,83 +1396,125 @@
   }
 
 
-  // ---------- onboarding ----------
-  function showOnboard(err = '', pick = null) {
+  // ---------- home screen ----------
+  // Logo, then Create / Join underneath (GTA-menu style). Saved crews are listed so you can hop between them.
+  function showOnboard(err = '', pick = null, mode = null) {
     const params = new URLSearchParams(location.search);
     const joinCode = (params.get('join') || store.pendingCode || '').toUpperCase();
+    if (mode == null && joinCode && !S) mode = 'join';
     const ob = $('#onboard');
     ob.classList.remove('hidden');
+    const logo = `<div class="logo"><b>DUO</b><span>MISSIONS</span></div>`;
+    const back = (label = 'Back') => `<button class="mi back" data-go="">${icon('chevL')}${label}</button>`;
+    let body;
     if (pick) {
-      ob.innerHTML = `<div class="inner">
-        <div class="logo">WHO<small>ARE YOU?</small></div>
-        <p class="tagline">Both players are already set up. Pick yourself to connect this phone.</p>
-        <div class="who">
-          ${['p1', 'p2'].map((s) => `<button data-slot="${s}"><span class="av lg" style="--c:${COLOR[s]}">${esc((pick.players[s][0] || '?').toUpperCase())}</span>${esc(pick.players[s])}</button>`).join('')}
-        </div>
-        <button class="btn ghost" style="width:100%;margin-top:14px" id="back">Back</button></div>`;
-      ob.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => doJoin(pick.code, '', b.dataset.slot)));
-      $('#back').addEventListener('click', () => showOnboard());
-      return;
-    }
-    ob.innerHTML = `<div class="inner">
-      <div class="logo">DUO<small>MISSIONS</small></div>
-      ${err ? `<p class="err-msg">${esc(err)}</p>` : ''}
-      <div class="panel" id="joinPanel">
-        <h3>JOIN YOUR PARTNER</h3>
-        <div class="field code-in"><input id="jCode" maxlength="6" placeholder="CODE" value="${esc(joinCode)}" autocapitalize="characters" autocomplete="off" /></div>
-        <div class="field"><input id="jName" maxlength="24" placeholder="Your name" autocomplete="given-name" /></div>
-        <button class="cta" id="jBtn">JOIN CREW</button>
-      </div>
-      <div class="or">— OR —</div>
-      <div class="panel">
-        <h3>START A NEW CREW</h3>
+      body = `<p class="home-msg">Both players are already set up. Who are you?</p>
+        <div class="menu">${['p1', 'p2'].map((sl) => `<button class="mi" data-slot="${sl}"><span class="av" style="--c:${COLOR[sl]}">${esc((pick.players[sl][0] || '?').toUpperCase())}</span>${esc(pick.players[sl])}</button>`).join('')}
+        ${back()}</div>`;
+    } else if (mode === 'create') {
+      body = `<div class="menu">
         <div class="field"><input id="cName" maxlength="24" placeholder="Your name" autocomplete="given-name" /></div>
-        <button class="cta soft" id="cBtn">CREATE CREW</button>
-      </div></div>`;
-    if (joinCode) $('#jName').focus();
-    $('#jBtn').addEventListener('click', () => doJoin($('#jCode').value.trim().toUpperCase(), $('#jName').value.trim()));
-    $('#cBtn').addEventListener('click', async () => {
-      const name = $('#cName').value.trim();
-      if (!name) return $('#cName').focus();
-      try {
-        const r = await backend.createCrew(name, store.device);
-        store.code = r.code; persist();
-        fx('post', 'success');
-        start();
-        setTimeout(openCrew, 400);
-      } catch (e) { showOnboard(e.message); }
-    });
+        <button class="mi primary" id="cBtn">Create crew</button>
+        ${back()}</div>`;
+    } else if (mode === 'join') {
+      body = `<div class="menu">
+        <div class="field code-in"><input id="jCode" maxlength="6" placeholder="CREW CODE" value="${esc(joinCode)}" autocapitalize="characters" autocomplete="off" /></div>
+        <div class="field"><input id="jName" maxlength="24" placeholder="Your name" autocomplete="given-name" /></div>
+        <button class="mi primary" id="jBtn">Join crew</button>
+        ${back()}</div>`;
+    } else {
+      const saved = store.crews.filter((c) => c.code !== store.code || !S);
+      body = `<div class="menu">
+        <button class="mi primary" data-go="create">Create crew</button>
+        <button class="mi" data-go="join">Join crew</button>
+        ${saved.length ? `<div class="menu-lbl">Your crews</div>${saved.map((c) => `<button class="mi" data-crew="${c.code}">${esc(c.label || 'Crew')}<small>${c.code}</small></button>`).join('')}` : ''}
+        ${S ? back('Back to map') : ''}</div>`;
+    }
+    ob.innerHTML = `<div class="home">${logo}${err ? `<p class="err-msg">${esc(err)}</p>` : ''}${body}</div>`;
+    ob.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+      fx('tap', 'select');
+      if (b.dataset.go === '' && S && !mode && !pick) { ob.classList.add('hidden'); return; }
+      showOnboard('', null, b.dataset.go || null);
+    }));
+    ob.querySelectorAll('[data-crew]').forEach((b) => b.addEventListener('click', () => { fx('select', 'select'); switchCrew(b.dataset.crew); }));
+    ob.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => doJoin(pick.code, '', b.dataset.slot)));
+    if (mode === 'join') {
+      (joinCode ? $('#jName') : $('#jCode')).focus();
+      const go = () => doJoin($('#jCode').value.trim().toUpperCase(), $('#jName').value.trim());
+      $('#jBtn').addEventListener('click', go);
+      $('#jName').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    }
+    if (mode === 'create') {
+      $('#cName').focus();
+      const go = async () => {
+        const name = $('#cName').value.trim();
+        if (!name) return $('#cName').focus();
+        $('#cBtn').disabled = true;
+        try {
+          const r = await backend.createCrew(name, store.device);
+          fx('post', 'success');
+          switchCrew(r.code);
+          setTimeout(openCrew, 400);
+        } catch (e) { showOnboard(e.message, null, 'create'); }
+      };
+      $('#cBtn').addEventListener('click', go);
+      $('#cName').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    }
   }
 
   async function doJoin(code, name, slot) {
-    if (!/^[A-Z0-9]{6}$/.test(code)) return showOnboard('Crew codes are 6 letters/numbers.');
+    if (!/^[A-Z0-9]{6}$/.test(code)) return showOnboard('Crew codes are 6 letters/numbers.', null, 'join');
     try {
       const r = await backend.joinCrew(code, name, store.device, slot);
       if (r.needSlot) return showOnboard('', { code, players: r.players });
-      store.code = r.code; delete store.pendingCode; persist();
+      if (S && r.code === store.code) { $('#onboard').classList.add('hidden'); return; }
+      delete store.pendingCode;
       history.replaceState(null, '', location.pathname);
-      start();
-    } catch (e) { showOnboard(e.message); }
+      switchCrew(r.code);
+    } catch (e) { showOnboard(e.message, null, 'join'); }
   }
 
   function start() {
     $('#onboard').classList.add('hidden');
     connect();
+    chatOn();
     startGeo();
     AU.music.play();
   }
 
-  function leave(msg = '') {
+  // tear down whatever crew is on screen
+  function unload() {
     es?.close(); es = null;
-    AU.music.stop();
-    const code = store.code;
-    delete store.code; persist();
-    if (msg) store.pendingCode = code;
-    S = null; me = null;
+    chatOff();
+    if (route) endRoute();
+    closeQuest();
     closeSheet();
+    S = null; me = null;
+    seenEvents.clear();
+    lastBondLevel = null;
+    applyState.pushed = false;
+    filter = 'open';
     for (const mk of missionMarkers.values()) mk.remove();
     missionMarkers.clear();
     for (const k of Object.keys(playerMarkers)) { playerMarkers[k].remove(); delete playerMarkers[k]; }
+  }
+  function switchCrew(code) {
+    if (S && store.code === code) { $('#onboard').classList.add('hidden'); return; }
+    unload();
+    store.code = code;
+    rememberCrew(code);
+    start();
+  }
+  // leave the crew on screen; hop to another saved crew if there is one
+  function leave(msg = '') {
+    const code = store.code;
+    unload();
+    store.crews = store.crews.filter((c) => c.code !== code);
+    delete store.code;
+    if (msg) store.pendingCode = code;
+    persist();
+    if (!msg && store.crews.length) return switchCrew(store.crews[0].code);
+    AU.music.stop();
     showOnboard(msg);
   }
 
@@ -1139,17 +1547,29 @@
   });
   document.querySelectorAll('.rail button').forEach((b) => b.addEventListener('click', () => {
     const t = b.dataset.tab;
-    if (t === 'crew') {
-      fx(sheetKind === 'crew' ? 'close' : 'open', 'light');
-      if (sheetKind === 'crew') closeSheet(); else { if (window.innerWidth < 900) sideOpen = false; openCrew(); }
+    if (t === 'crew' || t === 'chat') {
+      fx(sheetKind === t ? 'close' : 'open', 'light');
+      if (sheetKind === t) closeSheet(); else { if (window.innerWidth < 900) sideOpen = false; (t === 'crew' ? openCrew : openChat)(); }
       return;
     }
     fx('tap', 'select');
-    if (sheetKind === 'crew') closeSheet();
+    if (sheetKind === 'crew' || sheetKind === 'chat') closeSheet();
     setSide(!(sideOpen && filter === t), t);
   }));
   $('#stats').addEventListener('click', () => { fx('open', 'light'); openCrew(); });
   document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (focusId) closeQuest(); else if (sheetKind) closeSheet(); });
+  // tick timed missions: refresh countdowns, chime when one unlocks
+  let lockedIds = new Set();
+  setInterval(() => {
+    if (!S) return;
+    const now = new Set(S.missions.filter(isLocked).map((m) => m.id));
+    for (const id of lockedIds) if (!now.has(id)) {
+      const m = S.missions.find((x) => x.id === id);
+      if (m && m.status === 'open') { fx('arrive', 'success'); toast(`${icon('lock')}<span>Unlocked: <b>${esc(m.title)}</b></span>`, '', m.id); }
+    }
+    lockedIds = now;
+    if (now.size || focusId) { renderMissionMarkers(); if (sideOpen) renderSideList(); }
+  }, 15000);
   setInterval(() => { if (S) { renderPlayers(); if (sheetKind === 'crew' && !$('#sheetBody').contains(document.activeElement)) renderCrew(); } }, 30000);
 
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});

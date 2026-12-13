@@ -46,7 +46,7 @@ export async function sendPush(sub, payload, env) {
   });
 }
 
-const TITLES = { add: 'New quest', complete: 'Mission complete ♥', join: 'Your crew is complete', reopen: 'Mission reopened' };
+const TITLES = { add: 'New quest', complete: 'Mission complete ♥', join: 'Your crew is complete', reopen: 'Mission reopened', chat: 'New message' };
 
 export default {
   async fetch(req, env) {
@@ -71,7 +71,7 @@ export default {
     if (!subs) return json({ sent: 0, why: 'no subscriptions' });
 
     const payload = JSON.stringify({
-      title: TITLES[ev.type] || 'Duo Missions',
+      title: ev.kind === 'ping' ? '♥ Ping' : TITLES[ev.type] || 'Duo Missions',
       body: ev.text || '',
       tag: `duo-${evId}`,
       url: './',

@@ -88,6 +88,8 @@ function sanitizeMission(m = {}, prev = {}) {
     address: clean(m.address ?? prev.address, 140),
     lat: num(m.lat, -90, 90) ?? prev.lat,
     lng: num(m.lng, -180, 180) ?? prev.lng,
+    // timed missions stay locked until this moment (null = unlocked)
+    unlockAt: m.unlockAt === null ? null : Number(m.unlockAt) > 0 ? Math.round(Number(m.unlockAt)) : prev.unlockAt ?? null,
   };
   if (!out.title) throw new HttpError(400, 'Give the mission a name');
   if (out.lat == null || out.lng == null) throw new HttpError(400, 'Drop a pin on the map first');
@@ -146,6 +148,7 @@ function applyOp(c, slot, op = {}) {
     case 'completeMission': {
       const m = findMission(s, op.id);
       if (m.status === 'done') return;
+      if (m.unlockAt && Date.now() < m.unlockAt) throw new HttpError(400, 'This mission is still locked');
       Object.assign(m, { status: 'done', doneBy: slot, doneAt: Date.now() });
       ev = { type: 'complete', missionId: m.id, title: m.title, hearts: m.hearts, text: `${me} completed: ${m.title}` };
       break;

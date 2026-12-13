@@ -40,6 +40,7 @@
             "createdAt": { ".validate": "newData.isNumber()" },
             "doneAt": { ".validate": "newData.isNumber()" },
             "editedAt": { ".validate": "newData.isNumber()" },
+            "unlockAt": { ".validate": "newData.isNumber()" },
             "$other": { ".validate": false }
           }
         },
@@ -63,6 +64,18 @@
               ".write": "data.parent().parent().parent().exists() && ($slot === 'p1' || $slot === 'p2') && $device.length <= 64",
               ".validate": "newData.hasChildren(['endpoint', 'p256dh', 'auth']) && newData.child('endpoint').isString() && newData.child('endpoint').val().beginsWith('https://') && newData.child('endpoint').val().length <= 1000"
             }
+          }
+        },
+        "chat": {
+          "$id": {
+            ".write": "data.parent().parent().exists() && !data.exists()",
+            ".validate": "newData.hasChildren(['type', 'by', 'at']) && newData.child('type').val().matches(/^(text|image|gif|video|audio|ping)$/) && (newData.child('by').val() === 'p1' || newData.child('by').val() === 'p2') && (!newData.hasChild('text') || newData.child('text').val().length <= 1000)"
+          }
+        },
+        "media": {
+          "$id": {
+            ".write": "data.parent().parent().exists() && !data.exists()",
+            ".validate": "newData.hasChildren(['data', 'by']) && newData.child('data').isString() && newData.child('data').val().beginsWith('data:') && newData.child('data').val().length <= 10000000"
           }
         },
         "events": {

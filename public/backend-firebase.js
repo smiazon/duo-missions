@@ -36,6 +36,8 @@ if (cfg) {
       address: clean(m.address ?? prev.address, 140),
       lat: num(m.lat, -90, 90) ?? prev.lat,
       lng: num(m.lng, -180, 180) ?? prev.lng,
+      // timed missions stay locked until this moment (null = unlocked)
+      unlockAt: m.unlockAt === null ? null : Number(m.unlockAt) > 0 ? Math.round(Number(m.unlockAt)) : prev.unlockAt ?? null,
     };
     if (!out.title) throw err(400, 'Give the mission a name');
     if (out.lat == null || out.lng == null) throw err(400, 'Drop a pin on the map first');
@@ -125,7 +127,7 @@ if (cfg) {
           const r = push(ref(db, `${base}/missions`));
           const m = { ...sanitizeMission(o.mission), status: 'open', createdBy: slot, createdAt: Date.now() };
           await set(r, m);
-          ev = { type: 'add', missionId: r.key, text: `${me} posted a mission: ${m.title}` };
+          ev = { type: 'add', missionId: r.key, text: m.unlockAt ? `${me} set up a timed mission: ${m.title}` : `${me} posted a mission: ${m.title}` };
           break;
         }
         case 'updateMission': {
@@ -143,6 +145,7 @@ if (cfg) {
         case 'completeMission': {
           const m = find(o.id);
           if (m.status === 'done') return null;
+          if (m.unlockAt && Date.now() < m.unlockAt) throw err(400, 'This mission is still locked');
           await update(ref(db, `${base}/missions/${o.id}`), { status: 'done', doneBy: slot, doneAt: Date.now() });
           ev = { type: 'complete', missionId: o.id, title: m.title, hearts: m.hearts, text: `${me} completed: ${m.title}` };
           break;
@@ -269,6 +272,38 @@ if (cfg) {
   backend.removePush = async (code, device) => {
     const slot = cur?.code === code ? cur.slot : null;
     if (slot) await remove(ref(db, `crews/${code}/push/${slot}/${device}`));
+  };
+
+  // ---------- chat (text, photos, GIFs, voice memos, short videos, pings) ----------
+  // Media is stored as a data URL in its own branch so the message list stays small.
+  const PREVIEW = { image: 'sent a photo', gif: 'sent a GIF', video: 'sent a video', audio: 'sent a voice memo' };
+  const mediaCache = new Map();
+  backend.chat = {
+    listen(code, onMsg) {
+      return onChildAdded(query(ref(db, `crews/${code}/chat`), limitToLast(200)), (s) => onMsg({ id: s.key, ...s.val() }));
+    },
+    async send(code, msg, data) {
+      const slot = cur?.code === code ? cur.slot : null;
+      if (!slot) throw err(400, 'Not connected');
+      const out = { type: msg.type, by: slot, at: serverTimestamp() };
+      if (msg.text) out.text = clean(msg.text, 1000);
+      for (const k of ['w', 'h', 'dur']) if (Number.isFinite(msg[k])) out[k] = Math.round(msg[k] * 10) / 10;
+      if (data) {
+        const m = push(ref(db, `crews/${code}/media`));
+        await set(m, { data, by: slot });
+        mediaCache.set(m.key, data);
+        out.mediaId = m.key;
+      }
+      await set(push(ref(db, `crews/${code}/chat`)), out);
+      const name = cur.data.players?.[slot]?.name || 'Your partner';
+      await pushEvent(code, slot, { type: 'chat', kind: msg.type, text: `${name}: ${PREVIEW[msg.type] || out.text || ''}`.slice(0, 200) });
+    },
+    async media(code, id) {
+      if (mediaCache.has(id)) return mediaCache.get(id);
+      const v = (await get(ref(db, `crews/${code}/media/${id}/data`))).val();
+      if (v) mediaCache.set(id, v);
+      return v;
+    },
   };
 
   window.DuoBackend = backend;
