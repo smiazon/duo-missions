@@ -928,7 +928,6 @@
   // ---------- crew ----------
   // ---------- chat ----------
   // Texts, photos, GIFs, voice memos, short videos and one-tap "pings". Firebase only (hidden on the local server).
-  const PINGS = ['Thinking of you', 'Miss you', 'On my way', 'Call me?', 'Hungry?', 'Good night'];
   let chatMsgs = [], chatUnsub = null;
   const hasChat = () => !!backend.chat;
   const readAt = () => (store.read || {})[store.code] || 0;
@@ -967,8 +966,7 @@
     const p = partner();
     $('#sheetBody').innerHTML = `
       ${head(esc(nameOf(p).toUpperCase()), S.players[p].online ? 'Online' : 'Offline')}
-      <div class="chat-log" id="chatLog">${chatMsgs.length ? '' : `<p class="chat-empty">Say hi — or send a ping.</p>`}</div>
-      <div class="pings">${PINGS.map((t) => `<button data-ping="${t}">${icon('heartFill')}${t}</button>`).join('')}</div>
+      <div class="chat-log" id="chatLog">${chatMsgs.length ? '' : `<p class="chat-empty">Say hi.</p>`}</div>
       <div class="composer" id="composer">
         <label class="c-btn" for="chatFile" aria-label="Photo, GIF or video">${icon('image')}</label>
         <input type="file" id="chatFile" accept="image/*,video/*" hidden />
@@ -996,7 +994,6 @@
         else if (f.type.startsWith('image/')) { const r = await prepImage(f); await sendMsg({ type: r.type, w: r.w, h: r.h }, r.data); }
       } catch (er) { toast(esc(er.message), 'err'); fx('error', 'error'); setSending(''); }
     });
-    $('#sheetBody').querySelectorAll('[data-ping]').forEach((b) => b.addEventListener('click', () => sendMsg({ type: 'ping', text: b.dataset.ping })));
   }
 
   let lastDay = null;
