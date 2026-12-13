@@ -488,3 +488,6 @@ body.sheet-open .hints { opacity: 0; pointer-events: none; transform: translateY
 }
 .form-foot { background: #1a1d38; box-shadow: 0 -1px 0 var(--hairline); margin-left: -20px; margin-right: -20px; padding-left: 20px; padding-right: 20px; }
 @media (min-width: 900px) { .form-foot { margin-left: -24px; margin-right: -24px; padding-left: 24px; padding-right: 24px; background: #181b36; } }
+/* closed: the strip is see-through to touches, only the icons catch taps */
+.side:not(.open) { pointer-events: none; background: linear-gradient(180deg, rgba(14, 16, 36, .5), rgba(14, 16, 36, 0) 320px) left top / 64px 100% no-repeat; }
+.side:not(.open) .rail button { pointer-events: auto; }
