@@ -775,7 +775,7 @@
     const ok = await op(d.id ? { type: 'updateMission', id: d.id, mission } : { type: 'addMission', mission });
     if (!ok) { updatePost(); return; }
     fx('post', 'success');
-    toast(d.id ? 'Mission updated' : d.unlockAt ? `Timed mission set — unlocks ${esc(fmtWhen(d.unlockAt))}` : `Mission sent to ${esc(nameOf(partner()))}`);
+    toast(d.id ? 'Mission updated' : d.unlockAt ? `Timed mission set — unlocks ${esc(fmtWhen(d.unlockAt))}` : d.personal ? 'Personal mission saved' : `Mission sent to ${esc(nameOf(partner()))}`);
     closeSheet();
   }
 
