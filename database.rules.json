@@ -41,6 +41,7 @@
             "doneAt": { ".validate": "newData.isNumber()" },
             "editedAt": { ".validate": "newData.isNumber()" },
             "unlockAt": { ".validate": "newData.isNumber()" },
+            "personal": { ".validate": "newData.isBoolean()" },
             "$other": { ".validate": false }
           }
         },

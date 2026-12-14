@@ -38,6 +38,8 @@ if (cfg) {
       lng: num(m.lng, -180, 180) ?? prev.lng,
       // timed missions stay locked until this moment (null = unlocked)
       unlockAt: m.unlockAt === null ? null : Number(m.unlockAt) > 0 ? Math.round(Number(m.unlockAt)) : prev.unlockAt ?? null,
+      // personal ("just me") missions: hidden from the partner, no events, no hearts
+      personal: (m.personal ?? prev.personal) ? true : null,
     };
     if (!out.title) throw err(400, 'Give the mission a name');
     if (out.lat == null || out.lng == null) throw err(400, 'Drop a pin on the map first');
@@ -150,6 +152,12 @@ if (cfg) {
           ev = { type: 'complete', missionId: o.id, title: m.title, hearts: m.hearts, text: `${me} completed: ${m.title}` };
           break;
         }
+        case 'remind': {
+          const m = find(o.id);
+          if (m.createdBy !== slot || m.personal || m.status !== 'open') throw err(400, 'You can only remind about your own open missions');
+          ev = { type: 'remind', missionId: o.id, title: m.title, text: `${me} is reminding you: ${m.title}`.slice(0, 200) };
+          break;
+        }
         case 'reopenMission': {
           const m = find(o.id);
           await update(ref(db, `${base}/missions/${o.id}`), { status: 'open', doneBy: null, doneAt: null });
@@ -169,7 +177,9 @@ if (cfg) {
         default:
           throw err(400, 'Unknown action');
       }
-      if (ev) await pushEvent(code, slot, ev);
+      // personal missions never notify the partner
+      const pm = ev?.missionId && (missions[ev.missionId] || (o.mission && o.mission.personal && { personal: true }));
+      if (ev && !(pm && pm.personal) && !(o.type === 'updateMission' && o.mission?.personal)) await pushEvent(code, slot, ev);
       return null;
     },
 

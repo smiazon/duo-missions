@@ -1,7 +1,7 @@
 const good = (r) => r && r.ok && r.headers.get('content-length') !== '0';
 // Network-first app shell so updates land immediately; cached copy if offline.
-const CACHE = 'duo-v12';
-const SHELL = ['./', 'index.html', 'styles.css?v=12', 'app.js?v=12', 'map-style.js?v=12', 'audio.js?v=12', 'firebase-config.js?v=12', 'backend-firebase.js?v=12', 'manifest.webmanifest', 'icons/icon.svg'];
+const CACHE = 'duo-v13';
+const SHELL = ['./', 'index.html', 'styles.css?v=13', 'app.js?v=13', 'map-style.js?v=13', 'audio.js?v=13', 'firebase-config.js?v=13', 'backend-firebase.js?v=13', 'manifest.webmanifest', 'icons/icon.svg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((f) => fetch(f, { cache: 'reload' }).then((r) => good(r) && c.put(f, r)).catch(() => {}))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
@@ -24,6 +24,9 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
   e.waitUntil(self.registration.showNotification(d.title || 'Duo Missions', {
     body: d.body || '', tag: d.tag || 'duo', renotify: true,
+    // reminders buzz differently (Android; iPhone uses its standard sound)
+    vibrate: d.kind === 'remind' ? [300, 120, 300, 120, 600] : [120, 60, 120],
+    requireInteraction: d.kind === 'remind',
     icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: d.url || './' },
   }));
 });

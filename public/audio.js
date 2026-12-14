@@ -35,7 +35,7 @@
     }
     hapticLabel.click();
   }
-  const PATTERNS = { light: 6, select: 8, medium: 14, heavy: [18, 40, 24], success: [14, 50, 24], complete: [18, 90, 36], error: [40, 40, 40], notify: [20, 60, 20] };
+  const PATTERNS = { light: 6, select: 8, medium: 14, heavy: [18, 40, 24], success: [14, 50, 24], complete: [18, 90, 36], error: [40, 40, 40], notify: [20, 60, 20], remind: [30, 80, 30, 80, 60] };
   function haptic(kind = 'light') {
     const p = PATTERNS[kind] ?? 10;
     if (navigator.vibrate) { try { navigator.vibrate(p); return; } catch { /* fall through */ } }
@@ -89,6 +89,11 @@
     drop(t) { pluck(392, t, { gain: 0.08, dur: 0.5, glide: 330, cut: 1200 }); },
     post(t) { [587, 740, 880].forEach((f, i) => pluck(f, t + i * 0.09, { gain: 0.05, dur: 0.8 })); },
     notify(t) { pluck(880, t, { gain: 0.05, dur: 1 }); pluck(1109, t + 0.16, { gain: 0.045, dur: 1.2 }); },
+    // reminder: its own sound — a soft two-tone "knock knock" then a high bell, so it never sounds like a normal alert
+    remind(t) {
+      pluck(523, t, { gain: 0.07, dur: 0.22, cut: 1400 }); pluck(523, t + 0.2, { gain: 0.07, dur: 0.22, cut: 1400 });
+      pluck(1568, t + 0.48, { gain: 0.04, dur: 1.4, cut: 4200 }); pluck(1175, t + 0.6, { gain: 0.035, dur: 1.6, cut: 3000 });
+    },
     error(t) { pluck(330, t, { gain: 0.05, dur: 0.4, cut: 900 }); pluck(311, t + 0.12, { gain: 0.045, dur: 0.5, cut: 900 }); },
     route(t) { pluck(659, t, { gain: 0.045, dur: 0.6 }); pluck(988, t + 0.12, { gain: 0.04, dur: 0.9 }); },
     arrive(t) { [523, 659, 784, 1047].forEach((f, i) => pluck(f, t + i * 0.11, { gain: 0.045, dur: 1.2 })); },

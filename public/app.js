@@ -39,6 +39,7 @@
     clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
     book: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
     trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     heartFill: '<path fill="currentColor" stroke="none" d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   };
@@ -186,6 +187,8 @@
 
   function applyState(state, event) {
     if (!state || (S && state.version < S.version)) return;
+    // personal ("just me") missions only show on their owner's phone
+    state.missions = (state.missions || []).filter((m) => !m.personal || m.createdBy === state.you);
     S = state;
     me = state.you;
     const label = `${nameOf(me)} & ${S.players[partner()].joined ? nameOf(partner()) : '…'}`;
@@ -204,6 +207,11 @@
       fx('notify', 'notify');
       const el = toast(`${avatar(ev.by)}<span>${ev.kind === 'ping' ? icon('heartFill') : ''}${esc(ev.text)}</span>`, ev.kind === 'ping' ? 'ping' : '');
       el?.addEventListener('click', openChat);
+      return;
+    }
+    if (ev.type === 'remind') {
+      fx('remind', 'remind');
+      toast(`${avatar(ev.by)}<span>${icon('bell')}${esc(ev.text)}</span>`, 'remind', ev.missionId);
       return;
     }
     if (ev.type === 'complete') celebrate(ev.title, ev.by, ev.hearts);
@@ -326,7 +334,8 @@
         <div class="q-win">
           <span class="q-tag ${tagCls}">${tag}</span>
           <div class="q-head"><span class="q-av" style="--c:${colorOf(m.createdBy)}">${esc(initial(m.createdBy))}</span><h3>${esc(m.title)}</h3></div>
-          <div class="q-love"><span class="q-plus">+${hearts(m.hearts)}</span>${esc(nameOf(m.createdBy))} will appreciate this</div>
+          ${m.personal ? `<div class="q-love q-self">${icon('user')}Personal mission · only you see this</div>`
+            : `<div class="q-love"><span class="q-plus">+${hearts(m.hearts)}</span>${esc(nameOf(m.createdBy))} will appreciate this</div>`}
           ${lk ? `<div class="q-note q-lock">${icon('lock')}<span>Unlocks ${esc(fmtWhen(m.unlockAt))}</span></div>`
             : m.note ? `<div class="q-note">${esc(m.note)}</div>` : ''}
           <div class="q-addr">${icon('pin')}<span>${esc(m.address || 'Dropped pin')}</span></div>
@@ -336,6 +345,7 @@
           ${m.status === 'done' ? `<button data-q="reopen">${icon('undo')} Reopen</button>` : lk ? '' : `<button data-q="done">${icon('check')} Done</button>`}
           <button data-q="more" aria-label="More">•••</button>
         </div>
+        ${canRemind(m) ? `<button class="q-remind" data-q="remind">${icon('bell')}<span>Remind ${esc(nameOf(partner()))}</span></button>` : ''}
       </div>`;
     el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', async (ev) => {
       ev.stopPropagation();
@@ -343,10 +353,29 @@
       if (a === 'go') { closeQuest(); startRoute(m); }
       else if (a === 'more') { fx('open', 'light'); openCardSheet(m.id); }
       else if (a === 'reopen') { fx('tap', 'light'); op({ type: 'reopenMission', id: m.id }); }
-      else if (a === 'done' && await op({ type: 'completeMission', id: m.id })) { closeQuest(); celebrate(m.title, me, m.hearts); }
+      else if (a === 'remind') remind(m, b);
+      else if (a === 'done' && await op({ type: 'completeMission', id: m.id })) { closeQuest(); celebrate(m.title, me, m.personal ? 0 : m.hearts); }
     }));
     el.addEventListener('click', (ev) => ev.stopPropagation());
     return el;
+  }
+
+  // Nudge the partner about a mission you made for them (once a minute per mission).
+  const reminded = {};
+  function canRemind(m) {
+    return m.createdBy === me && !m.personal && m.status === 'open' && !isLocked(m) && S?.players[partner()]?.joined;
+  }
+  async function remind(m, btn) {
+    const left = 60 - Math.floor((Date.now() - (reminded[m.id] || 0)) / 1000);
+    if (left > 0) { toast(`<span>You just reminded ${esc(nameOf(partner()))} — try again in ${left}s</span>`); return; }
+    btn.disabled = true;
+    if (await op({ type: 'remind', id: m.id })) {
+      reminded[m.id] = Date.now();
+      fx('remind', 'light');
+      btn.innerHTML = `${icon('check')}<span>Reminder sent</span>`;
+      btn.classList.add('sent');
+      setTimeout(() => { if (btn.isConnected) { btn.innerHTML = `${icon('bell')}<span>Remind ${esc(nameOf(partner()))}</span>`; btn.classList.remove('sent'); btn.disabled = false; } }, 2500);
+    } else btn.disabled = false;
   }
 
   function openQuest(id) {
@@ -429,7 +458,7 @@
   ];
   function bond(missions = S?.missions || []) {
     let xp = 0, prev = null, combos = 0;
-    for (const m of missions.filter((x) => x.status === 'done' && x.doneAt).sort((a, b) => a.doneAt - b.doneAt)) {
+    for (const m of missions.filter((x) => x.status === 'done' && x.doneAt && !x.personal).sort((a, b) => a.doneAt - b.doneAt)) {
       xp += m.hearts;
       if (prev && prev !== m.doneBy) { xp += 1; combos++; }
       prev = m.doneBy;
@@ -569,7 +598,7 @@
     closeQuest();
     if (!draft) {
       draft = existing
-        ? { id: existing.id, title: existing.title, category: existing.category, hearts: existing.hearts, note: existing.note, address: existing.address, lat: existing.lat, lng: existing.lng, unlockAt: existing.unlockAt || null }
+        ? { id: existing.id, title: existing.title, category: existing.category, hearts: existing.hearts, note: existing.note, address: existing.address, lat: existing.lat, lng: existing.lng, unlockAt: existing.unlockAt || null, personal: !!existing.personal }
         : { title: '', category: 'errands', hearts: 1, note: '', address: '', lat: null, lng: null, unlockAt: null };
       openId = null;
       renderForm();
@@ -617,9 +646,14 @@
         <div class="field"><input id="questIn" maxlength="80" placeholder="e.g. Buy flowers, Grab cafecito" value="${esc(d.title)}" /></div>
         <label class="lbl">Category</label>
         <div class="cats">${CATS.map(([k, n]) => `<button class="cat ${d.category === k ? 'on' : ''}" data-cat="${k}">${icon(k)}${n}</button>`).join('')}</div>
+        <label class="lbl">For</label>
+        <div class="seg who-for"><button data-for="us" class="${d.personal ? '' : 'on'}">${icon('heartFill')} Us</button><button data-for="me" class="${d.personal ? 'on' : ''}">${icon('user')} Just me</button></div>
+        <p class="hint-sm ${d.personal ? '' : 'hidden'}" id="forHint">Only on your map. No notification, no hearts.</p>
+        <div id="heartsWrap" class="${d.personal ? 'hidden' : ''}">
         <label class="lbl">How much ${esc(nameOf(me))} will appreciate it</label>
         <div class="hearts-row">
           ${[[1, 'Nice'], [2, 'Sweet'], [3, 'Legendary']].map(([n, w]) => `<button class="heart ${d.hearts === n ? 'on' : ''}" data-h="${n}" aria-label="${n} hearts, ${w}"><span class="hs">${hearts(n)}</span><small>${w}</small></button>`).join('')}
+        </div>
         </div>
         <label class="lbl">Starts</label>
         <div class="seg when"><button data-when="now" class="${d.unlockAt ? '' : 'on'}">Now</button><button data-when="later" class="${d.unlockAt ? 'on' : ''}">${icon('lock')} At a set time</button></div>
@@ -644,6 +678,15 @@
       if (draft.hearts !== Number(b.dataset.h)) fx('select', 'select');
       draft.hearts = Number(b.dataset.h);
       body.querySelectorAll('[data-h]').forEach((x) => x.classList.toggle('on', x === b));
+    }));
+    body.querySelectorAll('[data-for]').forEach((b) => b.addEventListener('click', () => {
+      const p = b.dataset.for === 'me';
+      if (p !== !!draft.personal) fx('select', 'select');
+      draft.personal = p;
+      body.querySelectorAll('[data-for]').forEach((x) => x.classList.toggle('on', x === b));
+      $('#heartsWrap').classList.toggle('hidden', p);
+      $('#forHint').classList.toggle('hidden', !p);
+      $('#postBtn').innerHTML = `${icon(p ? 'check' : 'share')} ${draft.id ? 'SAVE MISSION' : p ? 'SAVE MISSION' : 'SHARE MISSION'}`;
     }));
     body.querySelectorAll('[data-when]').forEach((b) => b.addEventListener('click', () => {
       fx('select', 'select');
@@ -727,7 +770,7 @@
     const d = draft;
     if (!d.title.trim() || d.lat == null) return;
     if (d.unlockAt && d.unlockAt < Date.now() + 60000 && !d.id) { toast('Pick a start time in the future', 'err'); fx('error', 'error'); return; }
-    const mission = { title: d.title, category: d.category, hearts: d.hearts, note: d.note, address: d.address, lat: d.lat, lng: d.lng, unlockAt: d.unlockAt || null };
+    const mission = { title: d.title, category: d.category, hearts: d.hearts, note: d.note, address: d.address, lat: d.lat, lng: d.lng, unlockAt: d.unlockAt || null, personal: !!d.personal };
     $('#postBtn').disabled = true;
     const ok = await op(d.id ? { type: 'updateMission', id: d.id, mission } : { type: 'addMission', mission });
     if (!ok) { updatePost(); return; }
@@ -761,7 +804,8 @@
       <div class="card">
         <div class="eyebrow ${done ? 'done' : ''}">${done ? 'Mission complete' : 'Active mission'} · ${CAT_NAME[m.category]}</div>
         <div class="card-title">${avatar(m.createdBy, 'lg')}<h3>${esc(m.title)}</h3></div>
-        <div class="appreciate"><span class="hs">${hearts(m.hearts)}</span><span><b>${esc(nameOf(m.createdBy))}</b> will appreciate this</span></div>
+        ${m.personal ? `<div class="appreciate">${icon('user')}<span>Personal mission · only you see this</span></div>`
+          : `<div class="appreciate"><span class="hs">${hearts(m.hearts)}</span><span><b>${esc(nameOf(m.createdBy))}</b> will appreciate this</span></div>`}
         ${m.note ? `<p class="note">${esc(m.note)}</p>` : ''}
         <div class="addr">${icon('pin')}<span>${esc(m.address || 'Dropped pin')}</span>${dist ? `<span class="dist">${dist}</span>` : ''}</div>
         <div class="meta">Posted by ${esc(nameOf(m.createdBy))} ${ago(m.createdAt)}${done ? ` · Completed by ${esc(nameOf(m.doneBy))} ${ago(m.doneAt)}` : ''}</div>
@@ -784,7 +828,7 @@
     });
     $('#cReopen')?.addEventListener('click', () => { fx('tap', 'light'); op({ type: 'reopenMission', id: m.id }); });
     $('#cDone')?.addEventListener('click', async () => {
-      if (await op({ type: 'completeMission', id: m.id })) { celebrate(m.title, me, m.hearts); closeSheet(); }
+      if (await op({ type: 'completeMission', id: m.id })) { celebrate(m.title, me, m.personal ? 0 : m.hearts); closeSheet(); }
     });
   }
 
@@ -913,7 +957,7 @@
     $('#rhOpen').addEventListener('click', () => { fx('open', 'light'); openQuest(m.id); });
     $('#rhFit')?.addEventListener('click', () => { fx('tap', 'light'); fitRoute(); });
     $('#rhDone')?.addEventListener('click', async () => {
-      if (await op({ type: 'completeMission', id: m.id })) { celebrate(m.title, me, m.hearts); endRoute(); }
+      if (await op({ type: 'completeMission', id: m.id })) { celebrate(m.title, me, m.personal ? 0 : m.hearts); endRoute(); }
     });
     el.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
       if (route.mode === b.dataset.mode) return;
@@ -1209,7 +1253,7 @@
   }
 
   function score(slot) {
-    return S.missions.filter((m) => m.status === 'done' && m.doneBy === slot).reduce((a, m) => a + m.hearts, 0);
+    return S.missions.filter((m) => m.status === 'done' && m.doneBy === slot && !m.personal).reduce((a, m) => a + m.hearts, 0);
   }
 
   function renderCrew() {
@@ -1382,7 +1426,7 @@
     c.innerHTML = `<div class="cel">
       <div class="big">MISSION COMPLETE</div>
       <div class="what">${esc(title)}</div>
-      <div class="rew"><span class="hs">+${hearts(n)}</span><span>${esc(nameOf(by))}</span><span class="lv-mini">LV ${b.level}</span><i class="lv-track"><b style="width:${from}%"></b></i></div>
+      ${n ? `<div class="rew"><span class="hs">+${hearts(n)}</span><span>${esc(nameOf(by))}</span><span class="lv-mini">LV ${b.level}</span><i class="lv-track"><b style="width:${from}%"></b></i></div>` : `<div class="rew"><span>Personal mission</span></div>`}
     </div>`;
     c.classList.remove('hidden', 'out');
     requestAnimationFrame(() => requestAnimationFrame(() => { const bar = $('.lv-track b', c); if (bar) bar.style.width = `${to}%`; }));

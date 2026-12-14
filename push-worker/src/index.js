@@ -46,7 +46,7 @@ export async function sendPush(sub, payload, env) {
   });
 }
 
-const TITLES = { add: 'New quest', complete: 'Mission complete ♥', join: 'Your crew is complete', reopen: 'Mission reopened', chat: 'New message' };
+const TITLES = { add: 'New quest', complete: 'Mission complete ♥', join: 'Your crew is complete', reopen: 'Mission reopened', chat: 'New message', remind: '🔔 Reminder' };
 
 export default {
   async fetch(req, env) {
@@ -75,6 +75,7 @@ export default {
       body: ev.text || '',
       tag: `duo-${evId}`,
       url: './',
+      kind: ev.type,
     });
     let sent = 0;
     await Promise.all(Object.entries(subs).map(async ([device, sub]) => {

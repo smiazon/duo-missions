@@ -607,3 +607,19 @@ body.chatting .sheet-head { margin-bottom: 8px; }
 .rec-max { color: var(--faint); font-size: 13px; margin-right: auto; }
 .composer .sending { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #1a1d38; color: var(--muted); font-size: 14px; }
 body:has(#onboard:not(.hidden)) :is(.hints, .side, .stats) { display: none; }
+
+/* ---------- remind + personal ---------- */
+.q-remind { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px; margin-top: 6px; font-weight: 600; font-size: 14px; color: #fff; background: rgba(22, 25, 50, .82); border-left: 3px solid #f5c26b; backdrop-filter: blur(8px); transition: background .2s; }
+.q-remind .ic { width: 16px; height: 16px; color: #f5c26b; }
+.q-remind:active { background: rgba(245, 194, 107, .2); }
+.q-remind.sent { border-left-color: #7be0a6; }
+.q-remind.sent .ic { color: #7be0a6; }
+.toast.remind { border-left-color: #f5c26b; }
+.toast.remind .ic { width: 15px; height: 15px; color: #f5c26b; margin-right: 6px; vertical-align: -2px; animation: ring .9s ease-in-out 2; transform-origin: 50% 10%; }
+@keyframes ring { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(16deg); } 40% { transform: rotate(-14deg); } 60% { transform: rotate(9deg); } 80% { transform: rotate(-5deg); } }
+.q-self { display: flex; align-items: center; gap: 8px; color: #c9cce6; }
+.q-self .ic, .appreciate > .ic { width: 16px; height: 16px; color: #9aa0c8; flex: none; }
+.seg.who-for { display: flex; margin-bottom: 12px; }
+.seg.who-for button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.seg.who-for .ic { width: 15px; height: 15px; }
+#heartsWrap.hidden { display: none; }

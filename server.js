@@ -90,6 +90,7 @@ function sanitizeMission(m = {}, prev = {}) {
     lng: num(m.lng, -180, 180) ?? prev.lng,
     // timed missions stay locked until this moment (null = unlocked)
     unlockAt: m.unlockAt === null ? null : Number(m.unlockAt) > 0 ? Math.round(Number(m.unlockAt)) : prev.unlockAt ?? null,
+    personal: (m.personal ?? prev.personal) ? true : undefined,
   };
   if (!out.title) throw new HttpError(400, 'Give the mission a name');
   if (out.lat == null || out.lng == null) throw new HttpError(400, 'Drop a pin on the map first');
@@ -153,6 +154,12 @@ function applyOp(c, slot, op = {}) {
       ev = { type: 'complete', missionId: m.id, title: m.title, hearts: m.hearts, text: `${me} completed: ${m.title}` };
       break;
     }
+    case 'remind': {
+      const m = findMission(s, op.id);
+      if (m.createdBy !== slot || m.personal || m.status !== 'open') throw new HttpError(400, 'You can only remind about your own open missions');
+      ev = { type: 'remind', missionId: m.id, title: m.title, text: `${me} is reminding you: ${m.title}` };
+      break;
+    }
     case 'reopenMission': {
       const m = findMission(s, op.id);
       Object.assign(m, { status: 'open', doneBy: null, doneAt: null });
@@ -174,6 +181,7 @@ function applyOp(c, slot, op = {}) {
   }
 
   s.version++;
+  if (ev?.missionId && s.missions.find((x) => x.id === ev.missionId)?.personal) ev = null; // personal missions stay quiet
   if (ev) Object.assign(ev, { id: rid(4), by: slot, at: Date.now() });
   if (persist) save(c);
   broadcast(c, ev);
