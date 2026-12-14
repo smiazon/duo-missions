@@ -1,17 +1,21 @@
+const good = (r) => r && r.ok && r.headers.get('content-length') !== '0';
 // Network-first app shell so updates land immediately; cached copy if offline.
-const CACHE = 'duo-v11';
+const CACHE = 'duo-v12';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'map-style.js', 'audio.js', 'firebase-config.js', 'backend-firebase.js', 'manifest.webmanifest', 'icons/icon.svg'];
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((f) => fetch(f, { cache: 'reload' }).then((r) => good(r) && c.put(f, r)).catch(() => {}))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.includes('/api/') || u.pathname.includes('/music/')) return;
-  e.respondWith(fetch(e.request).then((r) => {
+  const cached = () => caches.match(e.request).then((r) => r || caches.match('./'));
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => {
+    // Never keep (or show) a blank/failed copy: fall back to the last good one.
+    if (!good(r)) return caches.match(e.request).then((c) => c || r);
     const copy = r.clone();
     caches.open(CACHE).then((c) => c.put(e.request, copy));
     return r;
-  }).catch(() => caches.match(e.request).then((r) => r || caches.match('./'))));
+  }).catch(cached));
 });
 
 // Notifications from the push worker while the app is closed.
