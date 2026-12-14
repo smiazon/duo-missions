@@ -1,7 +1,7 @@
 const good = (r) => r && r.ok && r.headers.get('content-length') !== '0';
 // Network-first app shell so updates land immediately; cached copy if offline.
 const CACHE = 'duo-v12';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'map-style.js', 'audio.js', 'firebase-config.js', 'backend-firebase.js', 'manifest.webmanifest', 'icons/icon.svg'];
+const SHELL = ['./', 'index.html', 'styles.css?v=12', 'app.js?v=12', 'map-style.js?v=12', 'audio.js?v=12', 'firebase-config.js?v=12', 'backend-firebase.js?v=12', 'manifest.webmanifest', 'icons/icon.svg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((f) => fetch(f, { cache: 'reload' }).then((r) => good(r) && c.put(f, r)).catch(() => {}))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
