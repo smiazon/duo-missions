@@ -94,6 +94,11 @@
       pluck(523, t, { gain: 0.07, dur: 0.22, cut: 1400 }); pluck(523, t + 0.2, { gain: 0.07, dur: 0.22, cut: 1400 });
       pluck(1568, t + 0.48, { gain: 0.04, dur: 1.4, cut: 4200 }); pluck(1175, t + 0.6, { gain: 0.035, dur: 1.6, cut: 3000 });
     },
+    // Daily Drop reveal: a slow shimmer that opens up
+    reveal(t) {
+      [660, 880, 1109, 1319, 1760].forEach((f, i) => pluck(f, t + i * 0.09, { gain: 0.035, dur: 1.4, cut: 4200 }));
+      [220, 330].forEach((f) => pluck(f, t, { gain: 0.04, dur: 2.2, attack: 0.25, cut: 800 }));
+    },
     error(t) { pluck(330, t, { gain: 0.05, dur: 0.4, cut: 900 }); pluck(311, t + 0.12, { gain: 0.045, dur: 0.5, cut: 900 }); },
     route(t) { pluck(659, t, { gain: 0.045, dur: 0.6 }); pluck(988, t + 0.12, { gain: 0.04, dur: 0.9 }); },
     arrive(t) { [523, 659, 784, 1047].forEach((f, i) => pluck(f, t + i * 0.11, { gain: 0.045, dur: 1.2 })); },

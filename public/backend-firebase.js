@@ -160,7 +160,8 @@ if (cfg) {
         }
         case 'reopenMission': {
           const m = find(o.id);
-          await update(ref(db, `${base}/missions/${o.id}`), { status: 'open', doneBy: null, doneAt: null });
+          // reopenedAt: a mission reopened after a Daily Drop arrived can't be re-done to unlock it
+          await update(ref(db, `${base}/missions/${o.id}`), { status: 'open', doneBy: null, doneAt: null, reopenedAt: Date.now() });
           ev = { type: 'reopen', missionId: o.id, text: `${me} reopened: ${m.title}` };
           break;
         }
@@ -184,7 +185,7 @@ if (cfg) {
     },
 
     connect(code, device, h) {
-      const KEYS = ['players', 'devices', 'missions', 'locs', 'online'];
+      const KEYS = ['players', 'devices', 'missions', 'locs', 'online', 'drops'];
       const data = {};
       const loaded = new Set();
       const unsubs = [];
@@ -209,7 +210,8 @@ if (cfg) {
         const missions = Object.entries(data.missions || {})
           .map(([id, m]) => ({ id, ...m }))
           .sort((a, b) => a.createdAt - b.createdAt);
-        return { code, version: ++version, you: slot, players, missions };
+        const drops = { p1: data.drops?.p1 || null, p2: data.drops?.p2 || null };
+        return { code, version: ++version, you: slot, players, missions, drops };
       };
       const ready = () => loaded.size === KEYS.length && slot;
       const gone = (msg) => { if (!closed) { api.close(); h.onGone(msg); } };
@@ -313,6 +315,49 @@ if (cfg) {
       const v = (await get(ref(db, `crews/${code}/media/${id}/data`))).val();
       if (v) mediaCache.set(id, v);
       return v;
+    },
+  };
+
+  // Daily Drop: one photo a day each, unlocked by completing the other person's missions.
+  // The full photo lives in media/ and is only downloaded once it's unlocked; before that the
+  // app only has three tiny previews (t0..t2), so there is nothing sharp to peek at.
+  const other = (s) => (s === 'p1' ? 'p2' : 'p1');
+  backend.drop = {
+    async send(code, d) {
+      const slot = cur?.code === code ? cur.slot : null;
+      if (!slot) throw err(400, 'Not connected');
+      const name = cur.data.players?.[slot]?.name || 'Your partner';
+      const m = push(ref(db, `crews/${code}/media`));
+      await set(m, { data: d.data, by: slot });
+      mediaCache.set(m.key, d.data);
+      const goal = Math.min(3, Math.max(1, Math.round(d.goal) || 1));
+      await set(ref(db, `crews/${code}/drops/${slot}`), {
+        at: serverTimestamp(), day: String(d.day).slice(0, 12), goal, fallbackAt: Math.round(d.fallbackAt),
+        mediaId: m.key, w: Math.round(d.w), h: Math.round(d.h), t0: d.t0, t1: d.t1, t2: d.t2,
+      });
+      await pushEvent(code, slot, { type: 'drop', text: `${name} sent you a Daily Drop — finish ${goal} of ${name}’s missions to see it`.slice(0, 200) });
+    },
+    // called by the receiver once they've earned it (or the evening time has passed)
+    async unlock(code, how) {
+      const slot = cur?.code === code ? cur.slot : null;
+      if (!slot) throw err(400, 'Not connected');
+      const from = other(slot), d = cur.data.drops?.[from];
+      if (!d || d.unlockedAt) return;
+      await update(ref(db, `crews/${code}/drops/${from}`), { unlockedAt: Date.now(), how: how === 'time' ? 'time' : 'missions' });
+      await set(push(ref(db, `crews/${code}/chat`)), { type: 'image', by: from, at: serverTimestamp(), mediaId: d.mediaId, w: d.w, h: d.h, drop: true });
+      const name = cur.data.players?.[slot]?.name || 'Your partner';
+      await pushEvent(code, slot, { type: 'dropOpen', text: how === 'time' ? `Your Daily Drop opened for ${name}` : `${name} unlocked your Daily Drop ♥` });
+    },
+    // the sender lets it go early
+    async gift(code) {
+      const slot = cur?.code === code ? cur.slot : null;
+      if (!slot) throw err(400, 'Not connected');
+      const d = cur.data.drops?.[slot];
+      if (!d || d.unlockedAt) return;
+      await update(ref(db, `crews/${code}/drops/${slot}`), { unlockedAt: Date.now(), how: 'gift' });
+      await set(push(ref(db, `crews/${code}/chat`)), { type: 'image', by: slot, at: serverTimestamp(), mediaId: d.mediaId, w: d.w, h: d.h, drop: true });
+      const name = cur.data.players?.[slot]?.name || 'Your partner';
+      await pushEvent(code, slot, { type: 'dropGift', text: `${name} unlocked today’s Daily Drop for you` });
     },
   };
 

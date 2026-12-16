@@ -31,6 +31,7 @@
     chevR: '<path d="m9 18 6-6-6-6"/>',
     lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     msg: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
     image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
     mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
     send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
@@ -207,6 +208,13 @@
       fx('notify', 'notify');
       const el = toast(`${avatar(ev.by)}<span>${ev.kind === 'ping' ? icon('heartFill') : ''}${esc(ev.text)}</span>`, ev.kind === 'ping' ? 'ping' : '');
       el?.addEventListener('click', openChat);
+      return;
+    }
+    if (ev.type === 'drop' || ev.type === 'dropOpen' || ev.type === 'dropGift') {
+      fx('notify', 'notify');
+      const el = toast(`${avatar(ev.by)}<span>${icon(ev.type === 'drop' ? 'lock' : 'image')}${esc(ev.text)}</span>`, 'remind');
+      el?.addEventListener('click', () => openDrop(ev.type === 'dropGift'));
+      if (ev.type === 'dropGift') setTimeout(() => { fx('reveal', 'success'); openDrop(true); }, 600);
       return;
     }
     if (ev.type === 'remind') {
@@ -541,6 +549,9 @@
     if (route) { const rm = routeMission(); if (!rm || rm.status === 'done') endRoute(); }
     renderTop();
     checkBond();
+    renderDropBtn();
+    checkDrops();
+    if (sheetKind === 'drop' && !dropRevealing) renderDrop();
     renderMissionMarkers();
     renderPlayers();
     if (sheetKind === 'card') {
@@ -1053,7 +1064,7 @@
     const body = {
       text: () => `<div class="b">${esc(m.text)}</div>`,
       ping: () => `<div class="b ping">${icon('heartFill')}<span>${esc(m.text)}</span></div>`,
-      image: () => `<div class="b media" ${ratio}><img data-media="${m.mediaId}" alt="Photo" /></div>`,
+      image: () => `<div class="b media" ${ratio}>${m.drop ? '<span class="dd-tag">DAILY DROP</span>' : ''}<img data-media="${m.mediaId}" alt="Photo" /></div>`,
       gif: () => `<div class="b media" ${ratio}><img data-media="${m.mediaId}" alt="GIF" /></div>`,
       video: () => `<div class="b media vid"><video data-media="${m.mediaId}" playsinline controls preload="metadata"></video></div>`,
       audio: () => `<div class="b voice" data-voice="${m.mediaId}"><button class="vplay" aria-label="Play">${icon('play')}</button><i class="vbar"><b></b></i><span>${fmtSec(m.dur || 0)}</span></div>`,
@@ -1437,12 +1448,198 @@
   }
 
 
+  // ---------- Daily Drop ----------
+  // Each of you sends one photo a day. It starts as a blurry smudge and gets clearer with every one
+  // of the sender's missions the other person completes. The goal is set by the sender (1–3, never
+  // more than they've posted), and it opens anyway in the evening so nobody is ever stuck.
+  // Only missions done after the photo arrives count, and a mission reopened after that doesn't.
+  const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const DROP_LIFE = 30 * 3600e3; // a drop stays on screen for a day and a bit
+  const recentDrop = (d) => d && d.at && Date.now() - d.at < DROP_LIFE ? d : null;
+  const openFor = (sender) => S.missions.filter((m) => m.createdBy === sender && !m.personal && m.status === 'open');
+  function dropState(sender) {
+    const d = recentDrop(S?.drops?.[sender]);
+    if (!d) return null;
+    const recv = sender === 'p1' ? 'p2' : 'p1';
+    const counted = S.missions.filter((m) => m.createdBy === sender && !m.personal && m.status === 'done' && m.doneBy === recv
+      && m.doneAt >= d.at && !(m.reopenedAt >= d.at));
+    const n = Math.min(d.goal, counted.length);
+    const timeUp = Date.now() >= d.fallbackAt;
+    const open = !!d.unlockedAt || n >= d.goal || timeUp;
+    const how = d.how || (n >= d.goal ? 'missions' : timeUp ? 'time' : null);
+    const tier = open ? 3 : Math.min(2, Math.floor((n / d.goal) * 3));
+    return { d, n, goal: d.goal, open, how, tier };
+  }
+  const BLUR = [9, 5, 2.5];
+  const dropSeen = {}; // drop id (mediaId) -> last progress shown, for "getting clearer" toasts
+  const unlocking = new Set();
+
+  function renderDropBtn() {
+    const btn = $('#dropBtn');
+    if (!S || !S.players[partner()].joined) { btn.classList.add('hidden'); return; }
+    btn.classList.remove('hidden');
+    const ps = dropState(partner()), mine = recentDrop(S.drops?.[me]);
+    const C = 2 * Math.PI * 21;
+    if (ps) {
+      const frac = ps.open ? 1 : ps.n / ps.goal;
+      const src = ps.open ? ps.d.t2 : ps.d[`t${ps.tier}`];
+      btn.innerHTML = `<span class="db-ph" style="background-image:url('${src}');filter:blur(${ps.open ? 0 : BLUR[ps.tier] / 3}px)"></span>
+        <svg class="db-ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="3"/><circle cx="24" cy="24" r="21" fill="none" stroke="#f5c26b" stroke-width="3" stroke-dasharray="${(C * frac).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 24 24)"/></svg>
+        ${ps.open ? '' : `<span class="db-lk">${icon('lock')}</span>`}<small>${ps.open ? 'OPEN' : `${ps.n}/${ps.goal}`}</small>`;
+      btn.classList.toggle('fresh', !ps.open && ps.n === 0);
+    } else {
+      btn.innerHTML = `<span class="db-ph empty">${icon(mine ? 'check' : 'camera')}</span><small>${mine ? 'SENT' : 'DROP'}</small>`;
+      btn.classList.remove('fresh');
+    }
+  }
+
+  // receiver side: unlock when earned (or when the evening time passes), and say when it gets clearer
+  function checkDrops() {
+    if (!S || !S.players[partner()].joined) return;
+    const ps = dropState(partner());
+    if (!ps) return;
+    const id = ps.d.mediaId;
+    if (ps.open && !ps.d.unlockedAt && !unlocking.has(id)) {
+      unlocking.add(id);
+      backend.drop.unlock(store.code, ps.how).then(() => {
+        setTimeout(() => { fx('reveal', 'success'); openDrop(true); }, sheetKind || document.querySelector('#celebrate:not(.hidden)') ? 3600 : 300);
+      }).catch(() => unlocking.delete(id));
+    } else if (!ps.open && dropSeen[id] != null && ps.n > dropSeen[id]) {
+      const n = ps.n, g = ps.goal;
+      setTimeout(() => {
+        const el = toast(`${icon('image')}<span>Daily Drop ${n}/${g} — ${esc(nameOf(partner()))} is getting clearer</span>`, 'remind');
+        el?.addEventListener('click', () => openDrop());
+      }, 3600);
+    }
+    dropSeen[id] = ps.n;
+  }
+
+  let dropRevealing = false;
+  function openDrop(reveal = false) {
+    if (reveal) { dropRevealing = true; setTimeout(() => { dropRevealing = false; }, 3000); }
+    closeQuest();
+    if (sheetKind === 'form') clearDraft();
+    openId = null;
+    showSheet('drop');
+    renderDrop(reveal);
+  }
+
+  function renderDrop(reveal = false) {
+    if (sheetKind !== 'drop' || !S) return;
+    const p = partner(), P = esc(nameOf(p));
+    const ps = dropState(p), mine = recentDrop(S.drops?.[me]), myState = dropState(me);
+    const ratio = (d) => `style="aspect-ratio:${d.w || 3}/${d.h || 4}"`;
+    let theirs;
+    if (!ps) theirs = `<p class="dd-empty">${P} hasn’t sent one today.</p>`;
+    else {
+      const left = ps.goal - ps.n;
+      const todo = openFor(p).filter((m) => !isLocked(m)).slice(0, 4);
+      theirs = `
+        <div class="dd-photo ${ps.open ? 'open' : ''} ${reveal ? 'reveal' : ''}" ${ratio(ps.d)}>
+          <img ${ps.open ? `data-full="${ps.d.mediaId}" src="${ps.d.t2}"` : `src="${ps.d[`t${ps.tier}`]}" style="filter:blur(${BLUR[ps.tier]}px)"`} alt="Daily Drop from ${P}" />
+          ${ps.open ? '' : `<div class="dd-lock">${icon('lock')}<b>${ps.n} / ${ps.goal}</b></div>`}
+        </div>
+        <div class="dd-dots">${Array.from({ length: ps.goal }, (_, i) => `<i class="${i < ps.n || ps.open ? 'on' : ''}"></i>`).join('')}</div>
+        ${ps.open
+          ? `<p class="dd-line">${ps.how === 'gift' ? `${P} let this one go early ♥` : ps.how === 'time' ? 'Opened for the evening' : 'Unlocked — you earned it'} · ${esc(hhmm(ps.d.at))}</p>`
+          : `<p class="dd-line">Finish <b>${left}</b> more of ${P}’s missions to see it clearer<br><span>or it opens at ${esc(hhmm(ps.d.fallbackAt))}</span></p>
+             ${todo.length ? `<div class="dd-todo">${todo.map((m) => `<button data-mid="${m.id}">${pinHtml(m, 'mini')}<span>${esc(m.title)}</span>${icon('chevR')}</button>`).join('')}</div>`
+               : `<p class="dd-hint">${P} hasn’t posted a mission for you yet — it’ll open at ${esc(hhmm(ps.d.fallbackAt))}.</p>`}`}`;
+    }
+
+    let yours;
+    if (mine && myState) {
+      yours = `
+        <div class="dd-mine">
+          <img data-full="${mine.mediaId}" src="${mine.t2}" alt="Your Daily Drop" />
+          <div>
+            <b>${myState.open ? `${P} can see it` : `${P}: ${myState.n}/${myState.goal}`}</b>
+            <span>${myState.open ? (myState.how === 'gift' ? 'You let it go early' : myState.how === 'time' ? 'Opened for the evening' : `${P} earned it`) : `opens at ${esc(hhmm(mine.fallbackAt))} if not`}</span>
+            <div class="dd-dots sm">${Array.from({ length: myState.goal }, (_, i) => `<i class="${i < myState.n || myState.open ? 'on' : ''}"></i>`).join('')}</div>
+          </div>
+        </div>
+        ${myState.open ? '' : `<div class="dd-acts">
+          <button class="btn ghost" id="ddGift">${icon('heartFill')} Unlock now</button>
+          ${myState.n === 0 ? `<button class="btn ghost" id="ddRetake">${icon('camera')} Retake</button>` : ''}
+        </div>`}`;
+    } else {
+      const posted = openFor(me).length;
+      const g = dropGoal();
+      yours = `
+        <p class="dd-sub">Send ${P} a photo. It stays blurry until ${P} finishes your missions.</p>
+        <label class="lbl">Missions to unlock it</label>
+        <div class="seg dd-goal">${[1, 2, 3].map((n) => `<button data-goal="${n}" class="${g === n ? 'on' : ''}" ${n > Math.max(1, posted) ? 'disabled' : ''}>${n}</button>`).join('')}</div>
+        <p class="hint-sm ${posted ? 'ok' : ''}" id="ddPosted">${posted >= 3 ? `You’ve posted ${posted} missions for ${P}.` : posted ? `You’ve posted ${posted} for ${P} — post more to ask for more.` : `Post a mission for ${P} first — that’s how ${P} unlocks it. (It still opens at 9 PM.)`}</p>
+        <div class="dd-send">
+          <button class="cta" id="ddCam">${icon('camera')} TAKE SELFIE</button>
+          <button class="btn ghost" id="ddLib">${icon('image')} Choose a photo</button>
+        </div>
+        ${posted < 3 ? `<button class="note-btn" id="ddAdd">${icon('plus')} Post a mission for ${P}</button>` : ''}`;
+    }
+
+    $('#sheetBody').innerHTML = `
+      ${head('DAILY DROP', 'A photo a day — missions make it clearer')}
+      <div class="dd">
+        <section><h4>From ${P}</h4>${theirs}</section>
+        <section><h4>Yours</h4>${yours}</section>
+      </div>`;
+    const body = $('#sheetBody');
+    body.querySelectorAll('img[data-full]').forEach(async (img) => {
+      const full = await backend.chat.media(store.code, img.dataset.full).catch(() => null);
+      if (full && img.isConnected) { img.src = full; if (reveal) requestAnimationFrame(() => img.closest('.dd-photo')?.classList.add('go')); }
+    });
+    body.querySelectorAll('[data-mid]').forEach((b) => b.addEventListener('click', () => { fx('open', 'light'); closeSheet(); openQuest(b.dataset.mid); }));
+    body.querySelectorAll('[data-goal]').forEach((b) => b.addEventListener('click', () => { store.dropGoal = Number(b.dataset.goal); persist(); fx('select', 'select'); renderDrop(); }));
+    $('#ddCam')?.addEventListener('click', () => $('#dropCam').click());
+    $('#ddLib')?.addEventListener('click', () => $('#dropLib').click());
+    $('#ddRetake')?.addEventListener('click', () => $('#dropCam').click());
+    $('#ddAdd')?.addEventListener('click', () => { closeSheet(); fx('open', 'light'); $('#newBtn').click(); });
+    $('#ddGift')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try { await backend.drop.gift(store.code); fx('post', 'success'); toast(`<span>Unlocked for ${P} ♥</span>`); } catch (er) { toast(esc(er.message), 'err'); e.target.disabled = false; }
+    });
+  }
+  // never ask for more missions than you've actually posted for them (at least 1)
+  function dropGoal() {
+    const cap = Math.max(1, Math.min(3, openFor(me).length));
+    return Math.min(store.dropGoal || 3, cap);
+  }
+
+  // three tiny previews (so nobody can peek) + the full photo, which is only fetched once unlocked
+  function tierOf(bmp, side, q) {
+    const k = side / Math.max(bmp.width, bmp.height);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', q);
+  }
+  async function sendDrop(f) {
+    if (!f) return;
+    if (!/^image\//.test(f.type) && !/\.(heic|heif|jpe?g|png|webp)$/i.test(f.name)) { toast('Pick a photo', 'err'); return; }
+    const P = nameOf(partner());
+    toast(`<span>Sending your Daily Drop…</span>`);
+    try {
+      const bmp = await createImageBitmap(f).catch(() => { throw new Error('That photo format isn’t supported'); });
+      const full = await prepImage(f.type === 'image/gif' ? new File([f], 'x.jpg', { type: 'image/jpeg' }) : f);
+      const now = new Date(), nine = new Date(now); nine.setHours(21, 0, 0, 0);
+      const fallbackAt = Math.max(nine.getTime(), now.getTime() + 3 * 3600e3);
+      await backend.drop.send(store.code, {
+        data: full.data, w: full.w, h: full.h, goal: dropGoal(), day: dayKey(), fallbackAt,
+        t0: tierOf(bmp, 16, 0.6), t1: tierOf(bmp, 48, 0.6), t2: tierOf(bmp, 160, 0.7),
+      });
+      fx('post', 'success');
+      toast(`<span>Daily Drop sent — ${esc(P)} unlocks it with ${dropGoal()} of your missions</span>`);
+    } catch (er) { toast(esc(er.message || 'Couldn’t send that'), 'err'); }
+  }
+  ['#dropCam', '#dropLib'].forEach((id) => $(id).addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; sendDrop(f); }));
+  $('#dropBtn').addEventListener('click', () => { if (sheetKind === 'drop') { fx('close', null); closeSheet(); } else { fx('open', 'light'); openDrop(); } });
+
   // ---------- home screen ----------
   // Logo, then Create / Join underneath (GTA-menu style). Saved crews are listed so you can hop between them.
   function showOnboard(err = '', pick = null, mode = null) {
     const params = new URLSearchParams(location.search);
     const joinCode = (params.get('join') || store.pendingCode || '').toUpperCase();
-    if (mode == null && joinCode && !S) mode = 'join';
+    if (mode == null && !pick && joinCode && !S) mode = 'join'; // (not while asking "which one are you?")
     const ob = $('#onboard');
     ob.classList.remove('hidden');
     const logo = `<div class="logo"><b>DUO</b><span>MISSIONS</span></div>`;
@@ -1609,6 +1806,7 @@
       if (m && m.status === 'open') { fx('arrive', 'success'); toast(`${icon('lock')}<span>Unlocked: <b>${esc(m.title)}</b></span>`, '', m.id); }
     }
     lockedIds = now;
+    renderDropBtn(); checkDrops();
     if (now.size || focusId) { renderMissionMarkers(); if (sideOpen) renderSideList(); }
   }, 15000);
   setInterval(() => { if (S) { renderPlayers(); if (sheetKind === 'crew' && !$('#sheetBody').contains(document.activeElement)) renderCrew(); } }, 30000);

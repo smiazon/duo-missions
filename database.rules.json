@@ -42,6 +42,7 @@
             "editedAt": { ".validate": "newData.isNumber()" },
             "unlockAt": { ".validate": "newData.isNumber()" },
             "personal": { ".validate": "newData.isBoolean()" },
+            "reopenedAt": { ".validate": "newData.isNumber()" },
             "$other": { ".validate": false }
           }
         },
@@ -77,6 +78,25 @@
           "$id": {
             ".write": "data.parent().parent().exists() && !data.exists()",
             ".validate": "newData.hasChildren(['data', 'by']) && newData.child('data').isString() && newData.child('data').val().beginsWith('data:') && newData.child('data').val().length <= 10000000"
+          }
+        },
+        "drops": {
+          "$slot": {
+            ".write": "data.parent().parent().exists() && ($slot === 'p1' || $slot === 'p2')",
+            ".validate": "newData.hasChildren(['at', 'day', 'goal', 'fallbackAt', 'mediaId'])",
+            "at": { ".validate": "newData.isNumber()" },
+            "day": { ".validate": "newData.isString() && newData.val().length <= 12" },
+            "goal": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 3" },
+            "fallbackAt": { ".validate": "newData.isNumber()" },
+            "mediaId": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "w": { ".validate": "newData.isNumber()" },
+            "h": { ".validate": "newData.isNumber()" },
+            "t0": { ".validate": "newData.isString() && newData.val().beginsWith('data:image/') && newData.val().length <= 20000" },
+            "t1": { ".validate": "newData.isString() && newData.val().beginsWith('data:image/') && newData.val().length <= 40000" },
+            "t2": { ".validate": "newData.isString() && newData.val().beginsWith('data:image/') && newData.val().length <= 80000" },
+            "unlockedAt": { ".validate": "newData.isNumber()" },
+            "how": { ".validate": "newData.val() === 'missions' || newData.val() === 'time' || newData.val() === 'gift'" },
+            "$other": { ".validate": false }
           }
         },
         "events": {

@@ -46,7 +46,7 @@ export async function sendPush(sub, payload, env) {
   });
 }
 
-const TITLES = { add: 'New quest', complete: 'Mission complete ♥', join: 'Your crew is complete', reopen: 'Mission reopened', chat: 'New message', remind: '🔔 Reminder' };
+const TITLES = { add: 'New quest', complete: 'Mission complete ♥', join: 'Your crew is complete', reopen: 'Mission reopened', chat: 'New message', remind: '🔔 Reminder', drop: '🔒 Daily Drop', dropOpen: 'Daily Drop unlocked', dropGift: '🎁 Daily Drop unlocked' };
 
 export default {
   async fetch(req, env) {
